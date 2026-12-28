@@ -1,0 +1,17 @@
+# Kết quả build (đăng exe qua GitHub Releases, không đưa vào mã nguồn)
+bin/
+bin-*/
+obj/
+*.exe
+*.pdb
+
+# Tệp tạm / nhật ký
+*.log
+*.tmp
+.vs/
+
+# Cài đặt cá nhân nếu lỡ chép vào thư mục dự án
+config.json
+strategies.json
+proxy-backup*.json
+dist/
