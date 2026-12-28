@@ -10,9 +10,9 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("ClearTunnel")]
 [assembly: AssemblyCompany("ClearTunnel")]
 [assembly: AssemblyCopyright("© 2026 ClearTunnel")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
-[assembly: AssemblyInformationalVersion("2.2.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyInformationalVersion("2.3.0")]
 [assembly: ComVisible(false)]
 // Báo cho runtime biết app nhắm .NET 4.8 → dùng TLS 1.2/1.3 theo hệ điều hành.
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
@@ -56,7 +56,7 @@ namespace ClearTunnel
                 if (portArg != null && int.TryParse(portArg, out port) && port > 0 && port < 65536) cfg.Port = port;
                 int mode;
                 string modeArg = Arg(args, "--mode");
-                if (modeArg != null && int.TryParse(modeArg, out mode) && mode >= 0 && mode <= 6) cfg.Mode = mode;
+                if (modeArg != null && int.TryParse(modeArg, out mode) && mode >= 0 && mode <= 8) cfg.Mode = mode;
                 Log.Verbose = Has(args, "--verbose");
 
                 _service = new TunnelService(cfg, !isolated) { NoSystemProxy = Has(args, "--no-sys-proxy") };

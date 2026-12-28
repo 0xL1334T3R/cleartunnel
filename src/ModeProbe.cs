@@ -23,7 +23,7 @@ namespace ClearTunnel
             { "store.steampowered.com", "steamcommunity.com", "www.youtube.com", "www.google.com", "github.com" };
 
         // Thứ tự: Tự động (5) trước, rồi các chế độ cố định.
-        static readonly int[] Modes = { 5, 1, 0, 2, 6, 3, 4 };
+        static readonly int[] Modes = { 5, 1, 0, 2, 6, 7, 8, 3, 4 };
 
         public static async Task<List<ProbeRow>> RunAsync(Config baseCfg, string[] hosts, Action<string> progress)
         {

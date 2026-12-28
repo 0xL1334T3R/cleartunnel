@@ -51,6 +51,10 @@ static class Tests
         Run("halfclose", HalfCloseTimeout);
         Run("limit", ClientLimit);
         Run("auto", AutoModeLearns);
+        Run("hedge-slow", HedgeKeepsSlowDirect);
+        Run("prefer-tcp", AutoPrefersTcpOnly);
+        Run("new-modes", NewModesKeepBytes);
+        Run("dns-parallel", DohParallelAndStale);
         if (Array.IndexOf(args, "--soak") >= 0) Run("soak", Soak);
 
         Console.WriteLine("\n" + _pass + " passed, " + _fail + " failed, " + _skip + " skipped");
@@ -476,7 +480,9 @@ static class Tests
         using (fake)
         {
             var store = new StrategyStore(null);
-            var p = Proxy(Cfg(), store);
+            var cfg = Cfg(); cfg.ProbeTimeoutMs = 5000;
+            var p = new ProxyServer(cfg, new DnsResolver(cfg), store) { Quiet = true, HedgeDelayMs = 200 };
+            p.Start();
             try
             {
                 using (var c = Dial(p.ActualPort))
@@ -484,8 +490,10 @@ static class Tests
                     var s = c.GetStream();
                     Send(s, "CONNECT 127.0.0.1:8443 HTTP/1.1\r\n\r\n");
                     Head(s);
+                    var sw = Stopwatch.StartNew();
                     Send(s, ClientHello("blocked.test"));
                     byte[] r = ReadN(s, 6);
+                    Check("auto: không chờ hết 5 giây mới đổi cách", sw.ElapsedMilliseconds < 1500, sw.ElapsedMilliseconds + " ms");
                     int mode;
                     bool learned = store.TryGet("127.0.0.1", out mode);
                     Check("auto: tự đổi cách và nhận được ServerHello", r[0] == 0x16);
@@ -493,6 +501,182 @@ static class Tests
                 }
             }
             finally { p.Stop(); }
+        }
+    }
+
+    // Máy chủ chậm nhưng không bị chặn: thử song song không được làm app tưởng nhầm và nhớ cách tách.
+    static void HedgeKeepsSlowDirect()
+    {
+        Server slow;
+        try
+        {
+            slow = new Server(async (c, s) =>
+            {
+                var b = new byte[4096];
+                if (await s.ReadAsync(b, 0, b.Length) <= 0) return;
+                await Task.Delay(600);
+                byte[] reply = { 0x16, 3, 3, 0, 1, 0 };
+                await s.WriteAsync(reply, 0, reply.Length);
+                await Task.Delay(1500);
+            }, 8443);
+        }
+        catch (SocketException) { _skip++; Console.WriteLine("  SKIP  hedge: cổng 8443 đang bận"); return; }
+
+        using (slow)
+        {
+            var store = new StrategyStore(null);
+            var cfg = Cfg(); cfg.ProbeTimeoutMs = 5000;
+            var p = new ProxyServer(cfg, new DnsResolver(cfg), store) { Quiet = true, HedgeDelayMs = 200 };
+            p.Start();
+            try
+            {
+                using (var c = Dial(p.ActualPort))
+                {
+                    var s = c.GetStream();
+                    Send(s, "CONNECT 127.0.0.1:8443 HTTP/1.1\r\n\r\n");
+                    Head(s);
+                    Send(s, ClientHello("slow.test"));
+                    ReadN(s, 6);
+                    int mode;
+                    Check("hedge: máy chủ chậm vẫn được nhớ là đi thẳng", store.TryGet("127.0.0.1", out mode) && mode == (int)DesyncMode.Off, "mode " + mode);
+                }
+            }
+            finally { p.Stop(); }
+        }
+    }
+
+    // Máy chủ trả lời cả hai cách: app phải chọn cách chỉ cắt TCP (máy chủ nhận y nguyên), dù chia bản ghi trả lời trước.
+    static void AutoPrefersTcpOnly()
+    {
+        Server fake;
+        int full = ClientHello("picky.test").Length - 5;
+        try
+        {
+            fake = new Server(async (c, s) =>
+            {
+                var b = new byte[4096];
+                int n = await s.ReadAsync(b, 0, b.Length);
+                if (n <= 0 || n == full + 5) { await Task.Delay(10000); return; }          // đi thẳng: bị chặn
+                byte marker = 1;
+                if (n >= 5) marker = 0;                                                     // chia bản ghi
+                else await Task.Delay(300);                                                 // cắt TCP: trả lời chậm hơn chút
+                byte[] reply = { 0x16, 3, 3, 0, 1, marker };
+                await s.WriteAsync(reply, 0, reply.Length);
+                await Task.Delay(1500);
+            }, 8443);
+        }
+        catch (SocketException) { _skip++; Console.WriteLine("  SKIP  prefer: cổng 8443 đang bận"); return; }
+
+        using (fake)
+        {
+            var store = new StrategyStore(null);
+            var cfg = Cfg(); cfg.ProbeTimeoutMs = 5000; cfg.SplitDelayMs = 100;
+            var p = new ProxyServer(cfg, new DnsResolver(cfg), store) { Quiet = true, HedgeDelayMs = 200 };
+            p.Start();
+            try
+            {
+                using (var c = Dial(p.ActualPort))
+                {
+                    var s = c.GetStream();
+                    Send(s, "CONNECT 127.0.0.1:8443 HTTP/1.1\r\n\r\n");
+                    Head(s);
+                    Send(s, ClientHello("picky.test"));
+                    byte[] r = ReadN(s, 6);
+                    int mode;
+                    bool learned = store.TryGet("127.0.0.1", out mode);
+                    Check("prefer: chọn cách cắt TCP thay vì chia bản ghi", r[5] == 1 && learned && (mode == (int)DesyncMode.SniSplit || mode == (int)DesyncMode.FirstByte), "mode " + mode);
+                }
+            }
+            finally { p.Stop(); }
+        }
+    }
+
+    // Đảo thứ tự (TTL) và byte khẩn: máy chủ phải nhận đúng nguyên văn ClientHello, không thừa không thiếu.
+    static void NewModesKeepBytes()
+    {
+        byte[] hello = ClientHello("example.org");
+        foreach (DesyncMode m in new[] { DesyncMode.Disorder, DesyncMode.Oob })
+        {
+            var got = new MemoryStream();
+            var finished = new ManualResetEvent(false);
+            Server sink;
+            try
+            {
+                sink = new Server(async (c, s) =>
+                {
+                    var b = new byte[4096];
+                    int n;
+                    while (got.Length < hello.Length && (n = await s.ReadAsync(b, 0, b.Length)) > 0) got.Write(b, 0, n);
+                    await Task.Delay(300);
+                    while (c.Available > 0 && (n = await s.ReadAsync(b, 0, b.Length)) > 0) got.Write(b, 0, n);
+                    finished.Set();
+                }, 8443);
+            }
+            catch (SocketException) { _skip++; Console.WriteLine("  SKIP  " + m + ": cổng 8443 đang bận"); return; }
+
+            using (sink)
+            {
+                var cfg = Cfg(); cfg.Mode = (int)m;
+                var p = Proxy(cfg);
+                try
+                {
+                    using (var c = Dial(p.ActualPort))
+                    {
+                        var s = c.GetStream();
+                        Send(s, "CONNECT 127.0.0.1:8443 HTTP/1.1\r\n\r\n");
+                        Head(s);
+                        Send(s, hello);
+                        finished.WaitOne(8000);
+                        Check(m + ": máy chủ nhận đúng nguyên văn", Convert.ToBase64String(got.ToArray()) == Convert.ToBase64String(hello),
+                              got.Length + "/" + hello.Length + " byte");
+                    }
+                }
+                finally { p.Stop(); }
+            }
+        }
+    }
+
+    // Máy chủ DoH giả (HTTP thường, chậm 500 ms mỗi truy vấn).
+    static void DohParallelAndStale()
+    {
+        int queries = 0;
+        using (var doh = new Server(async (c, s) =>
+        {
+            while (true)
+            {
+                string head = await ReadHead(s);
+                var m = Regex.Match(head, "Content-Length: (\\d+)");
+                if (!m.Success) return;
+                var q = new byte[int.Parse(m.Groups[1].Value)];
+                for (int got = 0; got < q.Length; ) { int k = await s.ReadAsync(q, got, q.Length - got); if (k <= 0) return; got += k; }
+                Interlocked.Increment(ref queries);
+                await Task.Delay(500);
+                var a = new List<byte>(q);
+                a[2] = 0x81; a[3] = 0x80; a[7] = 1;
+                a.AddRange(new byte[] { 0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 1, 0, 4, 10, 0, 0, 1 });
+                byte[] h = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: " + a.Count + "\r\n\r\n");
+                await s.WriteAsync(h, 0, h.Length);
+                await s.WriteAsync(a.ToArray(), 0, a.Count);
+            }
+        }))
+        {
+            var cfg = Cfg(); cfg.EnableDoh = true; cfg.FallbackSystemDns = false;
+            cfg.DohUrl = "http://127.0.0.1:" + doh.Port + "/dns-query";
+            using (var dns = new DnsResolver(cfg) { MinTtlSeconds = 1 })
+            {
+                var sw = Stopwatch.StartNew();
+                var all = new List<Task>();
+                for (int i = 0; i < 6; i++) all.Add(dns.ResolveAsync("host" + i + ".test"));
+                Task.WaitAll(all.ToArray(), 10000);
+                Check("dns: 6 truy vấn chạy song song", sw.ElapsedMilliseconds < 1400, sw.ElapsedMilliseconds + " ms");
+                Thread.Sleep(1200);
+                sw.Restart();
+                var again = dns.ResolveAsync("host0.test");
+                again.Wait(5000);
+                Check("dns: vừa hết hạn thì trả ngay bản cũ", sw.ElapsedMilliseconds < 200, sw.ElapsedMilliseconds + " ms");
+                Thread.Sleep(1200);
+                Check("dns: và làm mới ở nền", queries == 7, queries + " truy vấn");
+            }
         }
     }
 

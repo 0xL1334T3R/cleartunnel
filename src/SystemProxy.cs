@@ -213,7 +213,7 @@ namespace ClearTunnel
         public TunnelService(Config cfg, bool persist = true)
         {
             Config = cfg;
-            Strategies = new StrategyStore(persist ? Path.Combine(Config.AppDataDir, "strategies.json") : null);
+            Strategies = new StrategyStore(persist ? Path.Combine(Config.AppDataDir, "strategies.v2.json"   /* v2: bỏ các mục học sai của bản cũ */) : null);
             // Đổi mạng (Wi-Fi khác, 4G...) thì cách chặn có thể khác → học lại từ đầu.
             NetworkChange.NetworkAddressChanged += delegate
             {

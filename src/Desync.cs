@@ -78,6 +78,12 @@ namespace ClearTunnel
 
             switch (mode)
             {
+                case DesyncMode.Disorder:
+                case DesyncMode.Oob:
+                    // Cắt đúng giữa tên miền; cách gửi (TTL thấp / byte khẩn) do ProxyServer lo.
+                    Cut(parts, d, count, new[] { sniMid });
+                    break;
+
                 case DesyncMode.FirstByte:
                     Cut(parts, d, count, new[] { 1 });
                     break;

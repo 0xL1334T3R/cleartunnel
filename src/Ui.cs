@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -10,11 +10,15 @@ namespace ClearTunnel
     // Các control tự vẽ (GDI+ có khử răng cưa) cho giao diện tối kiểu dashboard.
     static class Gfx
     {
-        public static readonly Font Semi = new Font("Segoe UI Semibold", 10.5f);
-        public static readonly Font Big = new Font("Segoe UI Semibold", 21f);
-        public static readonly Font Small = new Font("Segoe UI", 8.5f);
-        public static readonly Font Icon = new Font("Segoe MDL2 Assets", 12f);
-        public static readonly Font IconBig = new Font("Segoe MDL2 Assets", 15f);
+        // Phần tự vẽ dùng toạ độ gốc 96 DPI rồi phóng cả khung vẽ theo Theme.S, nên phông ở đây tính bằng pixel gốc.
+        static Font Px(string name, float pt) { return new Font(name, pt * 96f / 72f, GraphicsUnit.Pixel); }
+        public static readonly Font Semi = Px("Segoe UI Semibold", 10.5f);
+        public static readonly Font Big = Px("Segoe UI Semibold", 21f);
+        public static readonly Font Small = Px("Segoe UI", 8.5f);
+        public static readonly Font Icon = Px("Segoe MDL2 Assets", 12f);
+        public static readonly Font IconBig = Px("Segoe MDL2 Assets", 15f);
+        public static readonly Font Body = Px("Segoe UI", 9.5f);
+        public static readonly Font Bold = Px("Segoe UI Semibold", 9.5f);
 
         public static GraphicsPath Round(RectangleF r, float rad)
         {
@@ -30,6 +34,7 @@ namespace ClearTunnel
 
         public static void Setup(Graphics g)
         {
+            g.ScaleTransform(Theme.S, Theme.S);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         }
@@ -70,6 +75,9 @@ namespace ClearTunnel
         }
 
         protected Color Under { get { return Parent != null ? Parent.BackColor : Theme.Bg; } }
+        // Kích thước theo toạ độ gốc (dùng khi vẽ).
+        protected float W { get { return Width / Theme.S; } }
+        protected float H { get { return Height / Theme.S; } }
     }
 
     // Thẻ bo góc có tiêu đề.
@@ -83,8 +91,8 @@ namespace ClearTunnel
             var g = e.Graphics;
             g.Clear(Under);
             Gfx.Setup(g);
-            Gfx.FillRound(g, new RectangleF(0.5f, 0.5f, Width - 2, Height - 2), 12, Theme.Card, Theme.Line);
-            if (Title.Length > 0) Gfx.Text(g, Title, Gfx.Semi, Theme.Text, new RectangleF(18, 14, Width - 36, 22), StringAlignment.Near, StringAlignment.Center);
+            Gfx.FillRound(g, new RectangleF(0.5f, 0.5f, W - 2, H - 2), 12, Theme.Card, Theme.Line);
+            if (Title.Length > 0) Gfx.Text(g, Title, Gfx.Semi, Theme.Text, new RectangleF(18, 14, W - 36, 22), StringAlignment.Near, StringAlignment.Center);
             PaintBody(g);
         }
 
@@ -97,9 +105,9 @@ namespace ClearTunnel
 
         protected override void PaintBody(Graphics g)
         {
-            if (Glyph.Length > 0) Gfx.Text(g, Glyph, Gfx.Icon, Theme.Muted, new RectangleF(Width - 44, 12, 28, 24), StringAlignment.Far, StringAlignment.Center);
-            Gfx.Text(g, Value, Gfx.Big, Theme.Text, new RectangleF(18, 36, Width - 30, 36), StringAlignment.Near, StringAlignment.Center);
-            Gfx.Text(g, Sub, Gfx.Small, Theme.Muted, new RectangleF(18, Height - 28, Width - 30, 18), StringAlignment.Near, StringAlignment.Center);
+            if (Glyph.Length > 0) Gfx.Text(g, Glyph, Gfx.Icon, Theme.Muted, new RectangleF(W - 44, 12, 28, 24), StringAlignment.Far, StringAlignment.Center);
+            Gfx.Text(g, Value, Gfx.Big, Theme.Text, new RectangleF(18, 36, W - 30, 36), StringAlignment.Near, StringAlignment.Center);
+            Gfx.Text(g, Sub, Gfx.Small, Theme.Muted, new RectangleF(18, H - 28, W - 30, 18), StringAlignment.Near, StringAlignment.Center);
         }
 
         public void Set(string value, string sub)
@@ -118,7 +126,7 @@ namespace ClearTunnel
         readonly List<Rectangle> _rects = new List<Rectangle>();
         public event EventHandler SelectedChanged;
 
-        public SegBar() { Height = 34; Cursor = Cursors.Hand; BackColor = Theme.Card; }
+        public SegBar() { Height = Theme.D(34); Cursor = Cursors.Hand; BackColor = Theme.Card; }
 
         public int Selected
         {
@@ -126,12 +134,14 @@ namespace ClearTunnel
             set { if (_sel != value) { _sel = value; Invalidate(); } }
         }
 
-        public int PreferredWidth
+        public int PreferredWidth { get { return (int)Math.Ceiling(LogicalWidth * Theme.S); } }
+
+        int LogicalWidth
         {
             get
             {
                 int w = 6;
-                foreach (string s in Items) w += TextRenderer.MeasureText(s, Theme.Body).Width + 28;
+                foreach (string s in Items) w += TextRenderer.MeasureText(s, Gfx.Body).Width + 28;
                 return w;
             }
         }
@@ -142,8 +152,8 @@ namespace ClearTunnel
             int x = 3;
             foreach (string s in Items)
             {
-                int w = TextRenderer.MeasureText(s, Theme.Body).Width + 28;
-                _rects.Add(new Rectangle(x, 3, w, Height - 6));
+                int w = TextRenderer.MeasureText(s, Gfx.Body).Width + 28;
+                _rects.Add(new Rectangle(x, 3, w, (int)H - 6));
                 x += w;
             }
         }
@@ -154,19 +164,20 @@ namespace ClearTunnel
             g.Clear(Under);
             Gfx.Setup(g);
             Measure();
-            Gfx.FillRound(g, new RectangleF(0, 0, Math.Min(Width - 1, PreferredWidth), Height - 1), 9, Theme.Input, Theme.Line);
+            Gfx.FillRound(g, new RectangleF(0, 0, Math.Min(W - 1, LogicalWidth), H - 1), 9, Theme.Input, Theme.Line);
             for (int i = 0; i < Items.Length; i++)
             {
                 var r = _rects[i];
                 bool on = i == _sel;
                 if (on) Gfx.FillRound(g, r, 7, Theme.Selected, null);
                 else if (i == _hover) Gfx.FillRound(g, r, 7, Theme.Hover, null);
-                Gfx.Text(g, Items[i], Theme.Body, on ? Color.White : Theme.Muted, r, StringAlignment.Center, StringAlignment.Center);
+                Gfx.Text(g, Items[i], Gfx.Body, on ? Color.White : Theme.Muted, r, StringAlignment.Center, StringAlignment.Center);
             }
         }
 
         int Hit(Point p)
         {
+            p = new Point((int)(p.X / Theme.S), (int)(p.Y / Theme.S));
             for (int i = 0; i < _rects.Count; i++) if (_rects[i].Contains(p)) return i;
             return -1;
         }
@@ -205,7 +216,7 @@ namespace ClearTunnel
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
             Cursor = Cursors.Hand;
-            Height = 34;
+            Height = Theme.D(34);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -228,8 +239,9 @@ namespace ClearTunnel
             if (!Enabled) { fill = Gfx.Mix(fill, Theme.Card, 0.6); fg = Theme.Muted; }
             else if (_down) fill = Gfx.Mix(fill, Color.Black, 0.18);
             else if (_hover) fill = Kind == Kinds.Secondary ? Theme.Selected : Gfx.Mix(fill, Color.White, 0.10);
-            Gfx.FillRound(g, new RectangleF(0.5f, 0.5f, Width - 2, Height - 2), 8, fill, Kind == Kinds.Secondary ? (Color?)border : null);
-            Gfx.Text(g, Text, Theme.Bold, fg, new RectangleF(6, 0, Width - 12, Height), StringAlignment.Center, StringAlignment.Center);
+            float W = Width / Theme.S, H = Height / Theme.S;
+            Gfx.FillRound(g, new RectangleF(0.5f, 0.5f, W - 2, H - 2), 8, fill, Kind == Kinds.Secondary ? (Color?)border : null);
+            Gfx.Text(g, Text, Gfx.Bold, fg, new RectangleF(6, 0, W - 12, H), StringAlignment.Center, StringAlignment.Center);
         }
     }
 
@@ -238,7 +250,7 @@ namespace ClearTunnel
     {
         public string Glyph = "", Label = "";
         bool _sel, _hover;
-        public NavItem() { Height = 40; Cursor = Cursors.Hand; BackColor = Theme.Side; }
+        public NavItem() { Height = Theme.D(40); Cursor = Cursors.Hand; BackColor = Theme.Side; }
         public bool Selected { get { return _sel; } set { if (_sel != value) { _sel = value; Invalidate(); } } }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -249,17 +261,17 @@ namespace ClearTunnel
             var g = e.Graphics;
             g.Clear(Under);
             Gfx.Setup(g);
-            if (_sel) Gfx.FillRound(g, new RectangleF(0, 0, Width - 1, Height - 1), 9, Theme.Selected, null);
-            else if (_hover) Gfx.FillRound(g, new RectangleF(0, 0, Width - 1, Height - 1), 9, Theme.Hover, null);
+            if (_sel) Gfx.FillRound(g, new RectangleF(0, 0, W - 1, H - 1), 9, Theme.Selected, null);
+            else if (_hover) Gfx.FillRound(g, new RectangleF(0, 0, W - 1, H - 1), 9, Theme.Hover, null);
             Color c = _sel ? Color.White : Theme.Muted;
-            Gfx.Text(g, Glyph, Gfx.Icon, _sel ? Theme.Accent : c, new RectangleF(12, 0, 28, Height), StringAlignment.Center, StringAlignment.Center);
-            Gfx.Text(g, Label, Theme.Body, c, new RectangleF(46, 0, Width - 50, Height), StringAlignment.Near, StringAlignment.Center);
+            Gfx.Text(g, Glyph, Gfx.Icon, _sel ? Theme.Accent : c, new RectangleF(12, 0, 28, H), StringAlignment.Center, StringAlignment.Center);
+            Gfx.Text(g, Label, Gfx.Body, c, new RectangleF(46, 0, W - 50, H), StringAlignment.Near, StringAlignment.Center);
         }
     }
 
     sealed class Logo : Surface
     {
-        public Logo() { Height = 44; BackColor = Theme.Side; }
+        public Logo() { Height = Theme.D(44); BackColor = Theme.Side; }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -268,8 +280,8 @@ namespace ClearTunnel
             Gfx.Setup(g);
             Gfx.FillRound(g, new RectangleF(2, 4, 34, 34), 9, Theme.Accent, null);
             Gfx.Text(g, "", Gfx.IconBig, Color.FromArgb(4, 32, 29), new RectangleF(2, 4, 34, 34), StringAlignment.Center, StringAlignment.Center);
-            Gfx.Text(g, "ClearTunnel", Gfx.Semi, Theme.Text, new RectangleF(46, 2, Width - 50, 22), StringAlignment.Near, StringAlignment.Center);
-            Gfx.Text(g, L.T("Chống DPI • 2.2"), Gfx.Small, Theme.Muted, new RectangleF(46, 22, Width - 50, 18), StringAlignment.Near, StringAlignment.Center);
+            Gfx.Text(g, "ClearTunnel", Gfx.Semi, Theme.Text, new RectangleF(46, 2, W - 50, 22), StringAlignment.Near, StringAlignment.Center);
+            Gfx.Text(g, L.T("Chống DPI • 2.3"), Gfx.Small, Theme.Muted, new RectangleF(46, 22, W - 50, 18), StringAlignment.Near, StringAlignment.Center);
         }
     }
 
@@ -284,8 +296,8 @@ namespace ClearTunnel
             Color c = On ? Theme.Accent : Theme.Muted;
             using (var b = new SolidBrush(c)) g.FillEllipse(b, 18, 21, 10, 10);
             if (On) using (var p = new Pen(Color.FromArgb(70, c), 3)) g.DrawEllipse(p, 15, 18, 16, 16);
-            Gfx.Text(g, On ? L.T("Đang bảo vệ") : L.T("Đã tắt"), Gfx.Semi, Theme.Text, new RectangleF(38, 14, Width - 50, 24), StringAlignment.Near, StringAlignment.Center);
-            Gfx.Text(g, Detail, Gfx.Small, Theme.Muted, new RectangleF(18, 42, Width - 30, 18), StringAlignment.Near, StringAlignment.Center);
+            Gfx.Text(g, On ? L.T("Đang bảo vệ") : L.T("Đã tắt"), Gfx.Semi, Theme.Text, new RectangleF(38, 14, W - 50, 24), StringAlignment.Near, StringAlignment.Center);
+            Gfx.Text(g, Detail, Gfx.Small, Theme.Muted, new RectangleF(18, 42, W - 30, 18), StringAlignment.Near, StringAlignment.Center);
         }
     }
 
@@ -298,34 +310,34 @@ namespace ClearTunnel
 
         protected override void PaintBody(Graphics g)
         {
-            Gfx.Text(g, Items.Count.ToString(), Gfx.Small, Theme.Muted, new RectangleF(Width - 70, 14, 52, 22), StringAlignment.Far, StringAlignment.Center);
+            Gfx.Text(g, Items.Count.ToString(), Gfx.Small, Theme.Muted, new RectangleF(W - 70, 14, 52, 22), StringAlignment.Far, StringAlignment.Center);
             int top = 46, rowH = 34;
             if (Items.Count == 0)
             {
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 using (var br = new SolidBrush(Theme.Muted))
-                    g.DrawString(Empty, Theme.Body, br, new RectangleF(24, top, Width - 48, Height - top - Reserved), sf);
+                    g.DrawString(Empty, Gfx.Body, br, new RectangleF(24, top, W - 48, H - top - Reserved), sf);
                 return;
             }
-            int rows = Math.Max(0, (Height - top - Reserved) / rowH);
+            int rows = Math.Max(0, ((int)H - top - Reserved) / rowH);
             using (var line = new Pen(Theme.Line))
             {
                 for (int i = 0; i < rows && i < Items.Count; i++)
                 {
                     int y = top + i * rowH;
-                    if (i > 0) g.DrawLine(line, 18, y, Width - 18, y);
+                    if (i > 0) g.DrawLine(line, 18, y, W - 18, y);
                     bool direct = Items[i].Value == 4;
                     string label = direct ? L.T("Đi thẳng") : Config.ModeShortName(Items[i].Value);
-                    var f = Theme.Body;
+                    var f = Gfx.Body;
                     int cw = TextRenderer.MeasureText(label, Gfx.Small).Width + 18;
-                    var chip = new RectangleF(Width - 18 - cw, y + 6, cw, 22);
+                    var chip = new RectangleF(W - 18 - cw, y + 6, cw, 22);
                     Gfx.FillRound(g, chip, 11, direct ? Color.FromArgb(18, 58, 52) : Theme.Input, null);
                     Gfx.Text(g, label, Gfx.Small, direct ? Color.FromArgb(94, 234, 212) : Color.FromArgb(205, 210, 220), chip, StringAlignment.Center, StringAlignment.Center);
-                    Gfx.Text(g, Items[i].Key, f, Theme.Text, new RectangleF(18, y, Width - 36 - cw - 8, rowH), StringAlignment.Near, StringAlignment.Center);
+                    Gfx.Text(g, Items[i].Key, f, Theme.Text, new RectangleF(18, y, W - 36 - cw - 8, rowH), StringAlignment.Near, StringAlignment.Center);
                 }
             }
             if (rows < Items.Count)
-                Gfx.Text(g, "+" + (Items.Count - rows) + L.T(" trang nữa"), Gfx.Small, Theme.Muted, new RectangleF(18, top + rows * rowH, Width - 36, 18), StringAlignment.Near, StringAlignment.Center);
+                Gfx.Text(g, "+" + (Items.Count - rows) + L.T(" trang nữa"), Gfx.Small, Theme.Muted, new RectangleF(18, top + rows * rowH, W - 36, 18), StringAlignment.Near, StringAlignment.Center);
         }
     }
 
@@ -341,14 +353,14 @@ namespace ClearTunnel
         {
             Title = L.T("Lưu lượng");
             Range.Items = new[] { L.T("30 giây"), L.T("2 phút"), L.T("5 phút") };
-            Range.Height = 30;
+            Range.Height = Theme.D(30);
             Range.SelectedChanged += delegate
             {
                 Samples = Range.Selected == 0 ? 60 : Range.Selected == 1 ? 240 : 600;
                 Invalidate();
             };
             Controls.Add(Range);
-            Layout += delegate { Range.Width = Range.PreferredWidth + 2; Range.Location = new Point(Width - 18 - Range.Width, 10); };
+            Layout += delegate { Range.Width = Range.PreferredWidth + 2; Range.Location = new Point(Width - Theme.D(18) - Range.Width, Theme.D(10)); };
         }
 
         public float LastDown { get { return _down.Count > 0 ? _down[_down.Count - 1] : 0; } }
@@ -389,8 +401,8 @@ namespace ClearTunnel
 
         protected override void PaintBody(Graphics g)
         {
-            Gfx.Text(g, "↓ " + Speed(LastDown) + "     ↑ " + Speed(LastUp), Gfx.Small, Theme.Muted, new RectangleF(18, 36, Width - 200, 18), StringAlignment.Near, StringAlignment.Center);
-            var plot = new Rectangle(76, 66, Math.Max(40, Width - 76 - 22), Math.Max(40, Height - 66 - 34));
+            Gfx.Text(g, "↓ " + Speed(LastDown) + "     ↑ " + Speed(LastUp), Gfx.Small, Theme.Muted, new RectangleF(18, 36, W - 200, 18), StringAlignment.Near, StringAlignment.Center);
+            var plot = new Rectangle(76, 66, Math.Max(40, (int)W - 76 - 22), Math.Max(40, (int)H - 66 - 34));
             var down = Window(_down); var up = Window(_up);
             float max = 0;
             for (int i = 0; i < Samples; i++) max = Math.Max(max, Math.Max(down[i], up[i]));
@@ -402,7 +414,7 @@ namespace ClearTunnel
                 {
                     int y = plot.Bottom - (int)(plot.Height * i / 3.0);
                     g.DrawLine(grid, plot.Left, y, plot.Right, y);
-                    Gfx.Text(g, Stats.FormatBytes((long)(max * i / 3)) + "/s", Gfx.Small, Theme.Muted, new RectangleF(8, y - 9, 62, 18), StringAlignment.Far, StringAlignment.Center);
+                    Gfx.Text(g, Stats.FormatBytes((long)(max * i / 3)) + "/s", Gfx.Small, Theme.Muted, new RectangleF(4, y - 9, 68, 18), StringAlignment.Far, StringAlignment.Center);
                 }
             }
 

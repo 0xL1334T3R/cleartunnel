@@ -14,7 +14,9 @@ namespace ClearTunnel
         FirstByte = 3,       // Gửi 1 byte đầu rồi phần còn lại
         Off = 4,             // Không can thiệp, chỉ dùng DoH
         Auto = 5,            // Tự dò theo từng tên miền: đi thẳng trước, bị chặn thì thử các cách tách và nhớ lại
-        DeepSplit = 6        // Phân mảnh sâu: chia ClientHello thành nhiều bản ghi TLS nhỏ, SNI bị cắt giữa hai bản ghi
+        DeepSplit = 6,       // Phân mảnh sâu: chia ClientHello thành nhiều bản ghi TLS nhỏ, SNI bị cắt giữa hai bản ghi
+        Disorder = 7,        // Đảo thứ tự: mảnh đầu gửi TTL = 1, được TCP gửi lại sau
+        Oob = 8              // Chèn một byte khẩn (OOB) giữa tên miền
     }
 
     public sealed class Config
@@ -45,7 +47,7 @@ namespace ClearTunnel
         public bool AutoPickDoh { get; set; }     // khi khởi động tự đo và chọn máy chủ DoH nhanh nhất
 
         public static readonly string[] ModeShort =
-            { L.T("Tách SNI (TCP)"), L.T("Chia bản ghi TLS"), L.T("Chia nhỏ nhiều mảnh"), L.T("Tách byte đầu"), L.T("Tắt (đi thẳng)"), L.T("Tự động"), L.T("Phân mảnh sâu") };
+            { L.T("Tách SNI (TCP)"), L.T("Chia bản ghi TLS"), L.T("Chia nhỏ nhiều mảnh"), L.T("Tách byte đầu"), L.T("Tắt (đi thẳng)"), L.T("Tự động"), L.T("Phân mảnh sâu"), L.T("Đảo thứ tự (TTL)"), L.T("Byte khẩn (OOB)") };
 
         public static string ModeShortName(int m) { return m >= 0 && m < ModeShort.Length ? ModeShort[m] : "?"; }
 
@@ -77,7 +79,7 @@ namespace ClearTunnel
 
         public DesyncMode GetMode()
         {
-            if (Mode < 0 || Mode > 6) return DesyncMode.Auto;
+            if (Mode < 0 || Mode > 8) return DesyncMode.Auto;
             return (DesyncMode)Mode;
         }
 

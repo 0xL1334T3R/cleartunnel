@@ -19,7 +19,7 @@ namespace ClearTunnel
         const int ResponseTimeoutMs = 300000;
 
         // Chế độ Tự động thử lần lượt: đi thẳng trước (trang không bị chặn thì khỏi tách gói), rồi tới các cách tách.
-        static readonly DesyncMode[] Ladder = { DesyncMode.Off, DesyncMode.TlsRecordSplit, DesyncMode.SniSplit, DesyncMode.Chunked, DesyncMode.DeepSplit };
+        static readonly DesyncMode[] Ladder = { DesyncMode.Off, DesyncMode.SniSplit, DesyncMode.FirstByte, DesyncMode.TlsRecordSplit, DesyncMode.Chunked, DesyncMode.DeepSplit, DesyncMode.Disorder, DesyncMode.Oob };
 
         readonly Config _cfg;
         readonly DnsResolver _dns;
@@ -38,6 +38,9 @@ namespace ClearTunnel
         public int MaxClients { get; set; }
         // Một chiều đã đóng mà chiều còn lại im lặng quá lâu thì đóng hẳn, tránh kết nối treo tích dần.
         public int HalfCloseIdleMs { get; set; }
+        // Chế độ Tự động: chờ bao lâu thì mở thêm lần thử song song.
+        public int HedgeDelayMs { get; set; }
+        public int PreferGraceMs { get; set; }
         int _clients;
         sealed class Activity { public long Ticks; }
 
@@ -58,6 +61,8 @@ namespace ClearTunnel
         {
             MaxClients = 2048;
             HalfCloseIdleMs = 120000;
+            HedgeDelayMs = 700;
+            PreferGraceMs = 600;
             _cfg = cfg;
             _dns = dns;
             _store = store ?? new StrategyStore(null);
@@ -235,7 +240,7 @@ namespace ClearTunnel
                 {
                     var parts = Desync.SplitTls(hello, len, mode, _cfg.ChunkSize);
                     if (parts.Count > 1) { Inc(ref Stats.Desynced); Dbg("DPI", host + " → " + parts.Count + L.T(" mảnh")); }
-                    await SendParts(rs, parts).ConfigureAwait(false);
+                    await SendParts(remote, parts, mode).ConfigureAwait(false);
                 }
                 await Relay(s.Client, remote).ConfigureAwait(false);
             }
@@ -268,62 +273,159 @@ namespace ClearTunnel
 
         // ---------------- Chế độ Tự động ----------------
 
-        // Gửi ClientHello theo từng chế độ và chờ máy chủ trả ServerHello. Không thấy trả lời = bị chặn → đổi chế độ, kết nối lại.
+        // Gửi ClientHello theo từng chế độ và chờ máy chủ trả ServerHello. Thử "gối đầu": cách đầu tiên chạy trước,
+        // quá HedgeDelayMs chưa thấy trả lời (hoặc đã hỏng) thì mở thêm kết nối cho cách kế, bên nào có ServerHello trước thì dùng.
+        // Mỗi lần thử vẫn được chờ đủ ProbeTimeoutMs nên máy chủ chậm không bị coi nhầm là bị chặn.
         // An toàn vì trình duyệt cũng đang chờ ServerHello nên chưa gửi thêm byte nào.
         async Task<Handshake> AutoHandshake(string host, int port, TcpClient remote, byte[] hello, int len)
         {
+            const int MaxParallel = 4;
             int remembered;
             bool known = _store.TryGet(host, out remembered);
             var order = new List<DesyncMode>();
             if (known && remembered >= 0) order.Add((DesyncMode)remembered);
             if (!(known && remembered < 0))
-                foreach (var m in Ladder) if (!order.Contains(m)) order.Add(m);
-
-            foreach (DesyncMode mode in order)
             {
-                if (remote == null)
+                if (!order.Contains(DesyncMode.Off)) order.Add(DesyncMode.Off);
+                if (!order.Contains(DesyncMode.SniSplit)) order.Add(DesyncMode.SniSplit);
+                if (!order.Contains(DesyncMode.FirstByte)) order.Add(DesyncMode.FirstByte);
+                // Cách nào đang thắng nhiều trên mạng này thì thử trước cho trang mới.
+                foreach (int m in _store.Popular())
                 {
-                    remote = await TryConnect(host, port).ConfigureAwait(false);
-                    if (remote == null) return null;
+                    var pm = (DesyncMode)m;
+                    if (Array.IndexOf(Ladder, pm) > 0 && !order.Contains(pm)) order.Add(pm);
                 }
-                var parts = Desync.SplitTls(hello, len, mode, _cfg.ChunkSize);
-                if (parts.Count > 1) Inc(ref Stats.Desynced);
-                Probe r = await SendAndProbe(remote, parts, _cfg.ProbeTimeoutMs).ConfigureAwait(false);
-                if (r.Ok)
+                foreach (var m in Ladder) if (!order.Contains(m)) order.Add(m);
+            }
+
+            var running = new List<Attempt>();
+            int next = 0;
+            bool startNext = true;
+            TcpClient spare = remote;
+            try
+            {
+                while (next < order.Count || running.Count > 0)
                 {
-                    if (!known || remembered != (int)mode)
-                        Note(L.T("Tự động"), StrategyStore.KeyFor(host) + " → " + Config.ModeShortName((int)mode));
-                    _store.Set(host, (int)mode);
-                    return new Handshake { Remote = remote, First = r.Data, FirstLen = r.Len };
+                    // Hai cách chỉ cắt TCP luôn chạy cùng cách kế tiếp để còn so với nhau (xem PreferTcpOnly).
+                    while (startNext && next < order.Count && running.Count < MaxParallel)
+                    {
+                        var at = new Attempt { Mode = order[next++] };
+                        at.Task = TryMode(at, spare, host, port, hello, len);
+                        spare = null;
+                        running.Add(at);
+                        startNext = at.Mode == DesyncMode.SniSplit || at.Mode == DesyncMode.FirstByte;
+                    }
+                    startNext = false;
+                    if (running.Count == 0) { startNext = true; continue; }
+
+                    var wait = new List<Task>(running.Count + 1);
+                    foreach (var r in running) wait.Add(r.Task);
+                    Task hedge = null;
+                    var stop = new CancellationTokenSource();
+                    if (next < order.Count && running.Count < MaxParallel) { hedge = Task.Delay(HedgeDelayMs, stop.Token); wait.Add(hedge); }
+                    Task done = await Task.WhenAny(wait).ConfigureAwait(false);
+                    stop.Cancel();
+                    stop.Dispose();
+                    if (done == hedge) { startNext = true; continue; }
+
+                    Attempt a = running.Find(x => x.Task == done);
+                    running.Remove(a);
+                    Probe p = await a.Task.ConfigureAwait(false);
+                    if (p.Ok)
+                    {
+                        Attempt better = await PreferTcpOnly(a, running).ConfigureAwait(false);
+                        if (better != null)
+                        {
+                            running.Remove(better);
+                            if (a.Remote != null) Close(a.Remote);
+                            a = better;
+                            p = a.Task.Result;
+                        }
+                        if (!known || remembered != (int)a.Mode)
+                            Note(L.T("Tự động"), StrategyStore.KeyFor(host) + " → " + Config.ModeShortName((int)a.Mode));
+                        _store.Set(host, (int)a.Mode);
+                        return new Handshake { Remote = a.Remote, First = p.Data, FirstLen = p.Len };
+                    }
+                    if (a.Remote != null) Close(a.Remote);
+                    if (known && remembered == (int)a.Mode) { _store.Forget(host); known = false; }
+                    startNext = true;
                 }
-                Close(remote);
-                remote = null;
-                if (known && remembered == (int)mode) { _store.Forget(host); known = false; }
+            }
+            finally
+            {
+                // Đóng các lần thử thua cuộc.
+                foreach (var r in running) { r.Abandoned = true; if (r.Remote != null) Close(r.Remote); }
+                if (spare != null) Close(spare);
             }
 
             // Chế độ nào cũng không thấy trả lời (máy chủ có thể đang hỏng): gửi lần cuối kiểu mạnh nhất rồi cứ chuyển tiếp.
-            if (remote == null)
-            {
-                remote = await TryConnect(host, port).ConfigureAwait(false);
-                if (remote == null) return null;
-            }
+            TcpClient last = order.Count == 0 ? remote : await TryConnect(host, port).ConfigureAwait(false);
+            if (last == null) return null;
             var fin = Desync.SplitTls(hello, len, DesyncMode.TlsRecordSplit, _cfg.ChunkSize);
-            try { await SendParts(remote.GetStream(), fin).ConfigureAwait(false); }
-            catch (IOException) { Close(remote); return null; }
+            try { await SendParts(last, fin, DesyncMode.TlsRecordSplit).ConfigureAwait(false); }
+            catch (IOException) { Close(last); return null; }
             if (order.Count > 0)
             {
                 _store.MarkFailed(host);
                 Warn(L.T("Tự động"), StrategyStore.KeyFor(host) + L.T(": không chế độ nào nhận được phản hồi, dùng chia bản ghi TLS."));
             }
-            return new Handshake { Remote = remote };
+            return new Handshake { Remote = last };
         }
 
-        async Task<Probe> SendAndProbe(TcpClient remote, List<ArraySegment<byte>> parts, int timeoutMs)
+        // Chia bản ghi TLS đổi cái máy chủ nhìn thấy: vài hệ chống DDoS không đọc được tên miền và trả chứng chỉ sai.
+        // Cách chỉ cắt gói TCP thì máy chủ nhận y nguyên, nên nếu nó cũng trả lời trong chốc lát thì chọn nó.
+        async Task<Attempt> PreferTcpOnly(Attempt winner, List<Attempt> running)
+        {
+            if (winner.Mode != DesyncMode.TlsRecordSplit && winner.Mode != DesyncMode.DeepSplit) return null;
+            var others = running.FindAll(x => x.Mode != DesyncMode.Off && x.Mode != DesyncMode.TlsRecordSplit && x.Mode != DesyncMode.DeepSplit);
+            var deadline = Task.Delay(PreferGraceMs);
+            while (others.Count > 0)
+            {
+                var wait = new List<Task> { deadline };
+                foreach (var o in others) wait.Add(o.Task);
+                Task done = await Task.WhenAny(wait).ConfigureAwait(false);
+                if (done == deadline) break;
+                Attempt a = others.Find(x => x.Task == done);
+                others.Remove(a);
+                if (a.Task.Result.Ok) return a;
+            }
+            return null;
+        }
+
+        sealed class Attempt
+        {
+            public DesyncMode Mode;
+            public volatile TcpClient Remote;
+            public volatile bool Abandoned;
+            public Task<Probe> Task;
+        }
+
+        async Task<Probe> TryMode(Attempt a, TcpClient ready, string host, int port, byte[] hello, int len)
+        {
+            a.Remote = ready ?? await TryConnect(host, port).ConfigureAwait(false);
+            if (a.Remote == null) return new Probe();
+            if (a.Abandoned) { Close(a.Remote); return new Probe(); }
+            try
+            {
+                var parts = Desync.SplitTls(hello, len, a.Mode, _cfg.ChunkSize);
+                if (parts.Count > 1) Inc(ref Stats.Desynced);
+                return await SendAndProbe(a.Remote, parts, a.Mode, _cfg.ProbeTimeoutMs).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // Lần thử thua bị đóng giữa chừng thì ném lỗi ở đây: coi là thất bại.
+                Dbg("DPI", Inner(ex).Message);
+                return new Probe();
+            }
+        }
+
+        async Task<Probe> SendAndProbe(TcpClient remote, List<ArraySegment<byte>> parts, DesyncMode mode, int timeoutMs)
         {
             var fail = new Probe();
             NetworkStream rs = remote.GetStream();
-            try { await SendParts(rs, parts).ConfigureAwait(false); }
+            try { await SendParts(remote, parts, mode).ConfigureAwait(false); }
             catch (IOException) { return fail; }
+            catch (SocketException) { return fail; }
             catch (ObjectDisposedException) { return fail; }
 
             byte[] b = new byte[16 * 1024];
@@ -357,14 +459,37 @@ namespace ClearTunnel
             catch { return null; }
         }
 
-        async Task SendParts(NetworkStream s, List<ArraySegment<byte>> parts)
+        async Task SendParts(TcpClient remote, List<ArraySegment<byte>> parts, DesyncMode mode)
         {
+            NetworkStream s = remote.GetStream();
             for (int i = 0; i < parts.Count; i++)
             {
                 var p = parts[i];
+                if (i == 0 && parts.Count > 1 && mode == DesyncMode.Disorder) { SendLowTtl(remote.Client, p); continue; }
+                if (i == 0 && parts.Count > 1 && mode == DesyncMode.Oob) { SendWithUrgentByte(remote.Client, p); continue; }
                 await s.WriteAsync(p.Array, p.Offset, p.Count).ConfigureAwait(false);
                 if (_cfg.SplitDelayMs > 0 && i < parts.Count - 1) await Task.Delay(_cfg.SplitDelayMs).ConfigureAwait(false);
             }
+        }
+
+        // Đảo thứ tự: mảnh đầu gửi với TTL = 1 nên chết ở router đầu tiên (hộp DPI không thấy), các mảnh sau tới trước,
+        // rồi TCP tự gửi lại mảnh đầu với TTL bình thường. Máy chủ vẫn nhận đủ và đúng thứ tự.
+        static void SendLowTtl(Socket sock, ArraySegment<byte> p)
+        {
+            short ttl = 0;
+            try { ttl = sock.Ttl; sock.Ttl = 1; } catch (SocketException) { ttl = 0; }
+            try { sock.Send(p.Array, p.Offset, p.Count, SocketFlags.None); }
+            finally { if (ttl > 0) sock.Ttl = ttl; }
+        }
+
+        // Chèn một byte "khẩn" (OOB) sau mảnh đầu: máy chủ mặc định tách byte này ra khỏi luồng, còn DPI thường đọc luôn
+        // vào giữa tên miền.
+        static void SendWithUrgentByte(Socket sock, ArraySegment<byte> p)
+        {
+            var b = new byte[p.Count + 1];
+            Buffer.BlockCopy(p.Array, p.Offset, b, 0, p.Count);
+            b[p.Count] = (byte)'a';
+            sock.Send(b, 0, b.Length, SocketFlags.OutOfBand);
         }
 
         // ---------------- HTTP thường (giữ kết nối) ----------------
@@ -402,7 +527,7 @@ namespace ClearTunnel
 
                 NetworkStream rs = s.Origin.GetStream();
                 bool failed = false;
-                try { await SendParts(rs, parts).ConfigureAwait(false); Add(ref Stats.BytesUp, originHead.Length); }
+                try { await SendParts(s.Origin, parts, DesyncMode.Off).ConfigureAwait(false); Add(ref Stats.BytesUp, originHead.Length); }
                 catch (IOException) { failed = true; }
                 catch (ObjectDisposedException) { failed = true; }
 

@@ -23,11 +23,22 @@ namespace ClearTunnel
         public static readonly Color Accent = Color.FromArgb(20, 184, 166);
         public static readonly Color Danger = Color.FromArgb(239, 68, 68);
         public static readonly Color Warn = Color.FromArgb(245, 158, 11);
-        public static readonly Font Body = new Font("Segoe UI", 9.5f);
-        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
-        public static readonly Font H1 = new Font("Segoe UI Semibold", 18f);
-        public static readonly Font Stat = new Font("Segoe UI Semibold", 15f);
-        public static readonly Font Mono = new Font("Consolas", 9f);
+        // Hệ số phóng to của Windows (125% → 1.25). Mọi kích thước viết theo gốc 96 DPI rồi nhân với hệ số này.
+        public static readonly float S = DetectScale();
+        public static int D(int v) { return (int)Math.Round(v * S); }
+        public static Font F(string name, float pt) { return new Font(name, pt * 96f / 72f * S, GraphicsUnit.Pixel); }
+
+        static float DetectScale()
+        {
+            float forced;   // CLEARTUNNEL_SCALE=1.5: xem thử giao diện ở mức phóng to khác
+            if (float.TryParse(Environment.GetEnvironmentVariable("CLEARTUNNEL_SCALE"), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out forced) && forced >= 1 && forced <= 3) return forced;
+            using (var g = Graphics.FromHwnd(IntPtr.Zero)) return Math.Max(1f, g.DpiX / 96f);
+        }
+
+        public static readonly Font Body = F("Segoe UI", 9.5f);
+        public static readonly Font Bold = F("Segoe UI Semibold", 9.5f);
+        public static readonly Font Mono = F("Consolas", 9f);
 
         public static Icon LoadIcon(string name)
         {
@@ -78,7 +89,9 @@ namespace ClearTunnel
             L.T("Tách byte đầu (nhẹ nhất)"),
             L.T("Tắt — chỉ dùng DNS mã hoá"),
             L.T("Tự động — tự dò theo từng trang (khuyên dùng)"),
-            L.T("Phân mảnh sâu — nhiều bản ghi TLS nhỏ, cắt đôi SNI")
+            L.T("Phân mảnh sâu — nhiều bản ghi TLS nhỏ, cắt đôi SNI"),
+            L.T("Đảo thứ tự — mảnh đầu gửi TTL thấp (thử nghiệm)"),
+            L.T("Byte khẩn — chèn byte OOB giữa tên miền (thử nghiệm)")
         };
 
         public MainForm(TunnelService svc, bool startHidden)
@@ -89,9 +102,10 @@ namespace ClearTunnel
             BackColor = Theme.Bg;
             ForeColor = Theme.Text;
             Font = Theme.Body;
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(1120, 740);
-            MinimumSize = new Size(1000, 700);
+            AutoScaleMode = AutoScaleMode.None;   // tự phóng to bằng Theme.D, không để WinForms phóng thêm lần nữa
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            ClientSize = new Size(Math.Min(Theme.D(1120), work.Width - 16), Math.Min(Theme.D(740), work.Height - Theme.D(40)));
+            MinimumSize = new Size(Math.Min(Theme.D(1000), work.Width), Math.Min(Theme.D(700), work.Height));
             StartPosition = FormStartPosition.CenterScreen;
 
             BuildLayout();
@@ -118,13 +132,15 @@ namespace ClearTunnel
             L.T("Gửi 1 byte trước, phần còn lại sau: nhẹ nhất."),
             L.T("Không tách gói, chỉ dùng DNS mã hoá."),
             L.T("Tự thử từng cách cho mỗi trang và nhớ lại cách chạy được."),
-            L.T("Nhiều bản ghi TLS nhỏ, SNI bị cắt đôi: hợp khi nhà mạng ghép được 2 mảnh.")
+            L.T("Nhiều bản ghi TLS nhỏ, SNI bị cắt đôi: hợp khi nhà mạng ghép được 2 mảnh."),
+            L.T("Gửi nửa sau tên miền trước, nửa đầu được gửi lại sau (thử nghiệm)."),
+            L.T("Chèn một byte khẩn giữa tên miền để đánh lừa hộp lọc (thử nghiệm).")
         };
 
         void BuildLayout()
         {
-            _side = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = Theme.Side };
-            _logo = new Logo { Location = new Point(16, 20), Size = new Size(192, 44) };
+            _side = new Panel { Dock = DockStyle.Left, Width = Theme.D(224), BackColor = Theme.Side };
+            _logo = new Logo { Location = new Point(Theme.D(16), Theme.D(20)), Size = new Size(Theme.D(192), Theme.D(44)) };
             _navDash = Nav("\uE80F", L.T("Tổng quan"), 84);
             _navSet = Nav("\uE713", L.T("Cài đặt"), 128);
             _navLog = Nav("\uE8A5", L.T("Nhật ký"), 172);
@@ -149,13 +165,13 @@ namespace ClearTunnel
         void LayoutSide()
         {
             int h = _side.ClientSize.Height;
-            _statusCard.SetBounds(12, Math.Max(240, h - 12 - 128), _side.Width - 24, 128);
-            _toggle.SetBounds(14, 128 - 14 - 36, _statusCard.Width - 28, 36);
+            _statusCard.SetBounds(Theme.D(12), Math.Max(Theme.D(240), h - Theme.D(12 + 128)), _side.Width - Theme.D(24), Theme.D(128));
+            _toggle.SetBounds(Theme.D(14), Theme.D(128 - 14 - 36), _statusCard.Width - Theme.D(28), Theme.D(36));
         }
 
         NavItem Nav(string glyph, string text, int y)
         {
-            return new NavItem { Glyph = glyph, Label = text, Location = new Point(12, y), Size = new Size(200, 40) };
+            return new NavItem { Glyph = glyph, Label = text, Location = new Point(Theme.D(12), Theme.D(y)), Size = new Size(Theme.D(200), Theme.D(40)) };
         }
 
         void ShowPanel(Panel p, NavItem nav)
@@ -168,7 +184,7 @@ namespace ClearTunnel
         Panel BuildDashboard()
         {
             var p = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
-            _status = new Label { Font = new Font("Segoe UI Semibold", 20f), AutoSize = true, BackColor = Theme.Bg };
+            _status = new Label { Font = Theme.F("Segoe UI Semibold", 20f), AutoSize = true, BackColor = Theme.Bg };
             _sub = new Label { ForeColor = Theme.Muted, AutoSize = true, BackColor = Theme.Bg };
 
             _c1 = new StatCard { Title = L.T("Kết nối đang mở"), Glyph = "\uE774" };
@@ -185,9 +201,9 @@ namespace ClearTunnel
             _sites.Controls.Add(probe); _sites.Controls.Add(forget);
             _sites.Layout += (s, e) =>
             {
-                int w = (_sites.Width - 36 - 8) / 2;
-                probe.SetBounds(18, _sites.Height - 18 - 34, w, 34);
-                forget.SetBounds(18 + w + 8, _sites.Height - 18 - 34, w, 34);
+                int w = (_sites.Width - Theme.D(36 + 8)) / 2, y = _sites.Height - Theme.D(18 + 34);
+                probe.SetBounds(Theme.D(18), y, w, Theme.D(34));
+                forget.SetBounds(Theme.D(18 + 8) + w, y, w, Theme.D(34));
             };
             _probeLabel = new Label { ForeColor = Theme.Muted, AutoSize = true, BackColor = Theme.Bg };
 
@@ -202,8 +218,8 @@ namespace ClearTunnel
             _modeCard.Controls.Add(_modeBar); _modeCard.Controls.Add(_modeDesc);
             _modeCard.Layout += (s, e) =>
             {
-                _modeBar.SetBounds(18, 46, Math.Min(_modeCard.Width - 36, _modeBar.PreferredWidth + 2), 34);
-                _modeDesc.SetBounds(220, 12, _modeCard.Width - 220 - 18, 24);
+                _modeBar.SetBounds(Theme.D(18), Theme.D(46), Math.Min(_modeCard.Width - Theme.D(36), _modeBar.PreferredWidth + 2), Theme.D(34));
+                _modeDesc.SetBounds(Theme.D(220), Theme.D(12), _modeCard.Width - Theme.D(220 + 18), Theme.D(24));
             };
 
             _test = Secondary(L.T("Thử DNS mã hoá"), 0, 0, 150);
@@ -249,18 +265,19 @@ namespace ClearTunnel
         void LayoutDash()
         {
             if (_dash == null || _c1 == null) return;
-            int m = 24;
-            int W = Math.Max(560, _dash.ClientSize.Width - 2 * m), H = _dash.ClientSize.Height;
-            _status.Location = new Point(m, 18);
-            _sub.Location = new Point(m + 2, 58);
+            Func<int, int> d = Theme.D;
+            int m = d(24);
+            int W = Math.Max(d(560), _dash.ClientSize.Width - 2 * m), H = _dash.ClientSize.Height;
+            _status.Location = new Point(m, d(18));
+            _sub.Location = new Point(m + d(2), d(58));
 
-            int gap = 12, cw = (W - 3 * gap) / 4, y0 = 92, sh = 104;
+            int gap = d(12), cw = (W - 3 * gap) / 4, y0 = d(92), sh = d(104);
             var cards = new Control[] { _c1, _c2, _c3, _c4 };
             for (int i = 0; i < 4; i++) cards[i].SetBounds(m + i * (cw + gap), y0, cw, sh);
 
             int y1 = y0 + sh + gap;
-            int modeH = 94, toolsH = 34, hintH = 38;
-            int chartH = Math.Max(230, H - y1 - gap - modeH - gap - toolsH - 8 - hintH - 14);
+            int modeH = d(94), toolsH = d(34), hintH = d(38);
+            int chartH = Math.Max(d(200), H - y1 - gap - modeH - gap - toolsH - d(8) - hintH - d(14));
             int chartW = (int)(W * 0.63) - gap / 2;
             _chart.SetBounds(m, y1, chartW, chartH);
             _sites.SetBounds(m + chartW + gap, y1, W - chartW - gap, chartH);
@@ -268,18 +285,18 @@ namespace ClearTunnel
             int y2 = y1 + chartH + gap;
             _modeCard.SetBounds(m, y2, W, modeH);
             int y3 = y2 + modeH + gap;
-            _test.SetBounds(m, y3, 150, toolsH);
-            _clear.SetBounds(m + 158, y3, 140, toolsH);
-            _reset.SetBounds(m + 306, y3, 190, toolsH);
-            _probeLabel.Location = new Point(m + 506, y3 + 8);
-            _hint.SetBounds(m, y3 + toolsH + 8, W, hintH);
+            _test.SetBounds(m, y3, d(150), toolsH);
+            _clear.SetBounds(m + d(158), y3, d(140), toolsH);
+            _reset.SetBounds(m + d(306), y3, d(190), toolsH);
+            _probeLabel.Location = new Point(m + d(506), y3 + d(8));
+            _hint.SetBounds(m, y3 + toolsH + d(8), W, hintH);
         }
 
         Panel BuildSettings()
         {
-            var outer = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20, 12, 20, 12) };
-            var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 20) };
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
+            var outer = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(Theme.D(20), Theme.D(12), Theme.D(20), Theme.D(12)) };
+            var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, Theme.D(20)) };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.D(230)));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
             Section(t, L.T("Ngôn ngữ"));
@@ -325,12 +342,12 @@ namespace ClearTunnel
             _lan.CheckedChanged += (s, e) => { _user.Enabled = _pass.Enabled = _blockPrivate.Enabled = _lan.Checked; };
 
             Section(t, L.T("Bỏ qua tên miền (không tách gói)"));
-            _bypass = Box(); _bypass.Multiline = true; _bypass.Height = 60; _bypass.ScrollBars = ScrollBars.Vertical;
+            _bypass = Box(); _bypass.Multiline = true; _bypass.Height = Theme.D(60); _bypass.ScrollBars = ScrollBars.Vertical;
             Row(t, L.T("Mỗi dòng một tên, ví dụ *.vietcombank.com.vn"), _bypass);
 
-            var save = new RBtn { Text = L.T("Lưu & áp dụng"), Size = new Size(160, 36), Kind = RBtn.Kinds.Accent, Margin = new Padding(0, 16, 0, 0) };
+            var save = new RBtn { Text = L.T("Lưu & áp dụng"), Size = new Size(Theme.D(160), Theme.D(36)), Kind = RBtn.Kinds.Accent, Margin = new Padding(0, Theme.D(16), 0, 0) };
             save.Click += (s, e) => SaveFromUi();
-            _saved = new Label { AutoSize = true, ForeColor = Theme.Accent, Margin = new Padding(0, 26, 0, 0) };
+            _saved = new Label { AutoSize = true, ForeColor = Theme.Accent, Margin = new Padding(0, Theme.D(26), 0, 0) };
             t.Controls.Add(save); t.Controls.Add(_saved);
 
             outer.Controls.Add(t);
@@ -339,10 +356,10 @@ namespace ClearTunnel
 
         Panel BuildLogs()
         {
-            var p = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 12, 20, 20) };
-            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, WrapContents = false };
+            var p = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Theme.D(20), Theme.D(12), Theme.D(20), Theme.D(20)) };
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Theme.D(40), WrapContents = false };
             _logFilter = Combo(new[] { L.T("Tất cả"), L.T("Thông tin trở lên"), L.T("Cảnh báo & lỗi") });
-            _logFilter.Width = 170; _logFilter.SelectedIndex = 1;
+            _logFilter.Width = Theme.D(170); _logFilter.SelectedIndex = 1;
             _logFilter.SelectedIndexChanged += (s, e) => RebuildLogs();
             _verbose = Check(L.T("Ghi chi tiết (debug)"));
             _verbose.Checked = Log.Verbose;
@@ -361,15 +378,15 @@ namespace ClearTunnel
 
         static void Section(TableLayoutPanel t, string text)
         {
-            var l = new Label { Text = text.ToUpperInvariant(), ForeColor = Theme.Accent, Font = Theme.Bold, AutoSize = true, UseMnemonic = false, Margin = new Padding(0, 18, 0, 6) };
+            var l = new Label { Text = text.ToUpperInvariant(), ForeColor = Theme.Accent, Font = Theme.Bold, AutoSize = true, UseMnemonic = false, Margin = new Padding(0, Theme.D(18), 0, Theme.D(6)) };
             t.Controls.Add(l); t.SetColumnSpan(l, 2);
         }
 
         static void Row(TableLayoutPanel t, string label, Control c)
         {
-            t.Controls.Add(new Label { Text = label, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 7, 8, 4), MaximumSize = new Size(225, 0) });
-            c.Margin = new Padding(0, 3, 0, 3);
-            if (!(c is CheckBox)) c.Width = 320;
+            t.Controls.Add(new Label { Text = label, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, Theme.D(7), Theme.D(8), Theme.D(4)), MaximumSize = new Size(Theme.D(225), 0) });
+            c.Margin = new Padding(0, Theme.D(3), 0, Theme.D(3));
+            if (!(c is CheckBox)) c.Width = Theme.D(400);
             t.Controls.Add(c);
         }
 
@@ -382,7 +399,7 @@ namespace ClearTunnel
 
         static NumericUpDown Num(int min, int max)
         {
-            return new NumericUpDown { Minimum = min, Maximum = max, BackColor = Theme.Input, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Width = 120 };
+            return new NumericUpDown { Minimum = min, Maximum = max, BackColor = Theme.Input, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Width = Theme.D(120) };
         }
 
         static CheckBox Check(string text) { return new CheckBox { Text = text, AutoSize = true, ForeColor = Theme.Text }; }
@@ -391,7 +408,7 @@ namespace ClearTunnel
 
         static RBtn Secondary(string text, int x, int y, int w)
         {
-            return new RBtn { Text = text, Location = new Point(x, y), Size = new Size(w, 34) };
+            return new RBtn { Text = text, Location = new Point(Theme.D(x), Theme.D(y)), Size = new Size(Theme.D(w), Theme.D(34)) };
         }
 
         // ---------------- Dữ liệu ----------------
@@ -403,7 +420,7 @@ namespace ClearTunnel
             _langOld = c.Language; _lang.SelectedIndex = c.Language == "vi" ? 1 : c.Language == "en" ? 2 : 0;
             _mode.SelectedIndex = (int)c.GetMode();
             _modeBar.Selected = Array.IndexOf(ModeOrder, (int)c.GetMode());
-            _modeDesc.Text = ModeDesc[Math.Max(0, Math.Min(6, (int)c.GetMode()))];
+            _modeDesc.Text = ModeDesc[Math.Max(0, Math.Min(8, (int)c.GetMode()))];
             _chunk.Value = c.ChunkSize; _delay.Value = c.SplitDelayMs;
             _httpDesync.Checked = c.HttpDesync; _mixCase.Checked = c.MixHostCase;
             _enableDoh.Checked = c.EnableDoh; _autoDoh.Checked = c.AutoPickDoh;
@@ -591,12 +608,12 @@ namespace ClearTunnel
             {
                 f.Text = L.T("Kết quả đo DoH"); f.StartPosition = FormStartPosition.CenterParent;
                 f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false;
-                f.ClientSize = new Size(560, 280); f.BackColor = Theme.Bg; f.ForeColor = Theme.Text; f.Font = Theme.Body;
+                f.ClientSize = new Size(Theme.D(560), Theme.D(280)); f.BackColor = Theme.Bg; f.ForeColor = Theme.Text; f.Font = Theme.Body;
                 var tb = new TextBox { Multiline = true, ReadOnly = true, Font = Theme.Mono, BackColor = Theme.Card, ForeColor = Theme.Text,
-                    BorderStyle = BorderStyle.None, Location = new Point(12, 12), Size = new Size(536, 190), Text = sb.ToString() };
-                var apply = new RBtn { Text = best != null ? L.T("Dùng: ") + best.Name : L.T("Dùng"), Location = new Point(12, 224), Size = new Size(260, 36),
+                    BorderStyle = BorderStyle.None, Location = new Point(Theme.D(12), Theme.D(12)), Size = new Size(Theme.D(536), Theme.D(190)), Text = sb.ToString() };
+                var apply = new RBtn { Text = best != null ? L.T("Dùng: ") + best.Name : L.T("Dùng"), Location = new Point(Theme.D(12), Theme.D(224)), Size = new Size(Theme.D(260), Theme.D(36)),
                     Kind = RBtn.Kinds.Accent, DialogResult = DialogResult.Yes, Enabled = best != null };
-                var close = new RBtn { Text = L.T("Đóng"), Location = new Point(284, 224), Size = new Size(100, 36), DialogResult = DialogResult.Cancel };
+                var close = new RBtn { Text = L.T("Đóng"), Location = new Point(Theme.D(284), Theme.D(224)), Size = new Size(Theme.D(100), Theme.D(36)), DialogResult = DialogResult.Cancel };
                 f.Controls.AddRange(new Control[] { tb, apply, close });
                 f.CancelButton = close;
                 if (f.ShowDialog(this) == DialogResult.Yes && best != null)
@@ -629,12 +646,12 @@ namespace ClearTunnel
             {
                 f.Text = L.T("Kết quả dò chế độ"); f.StartPosition = FormStartPosition.CenterParent;
                 f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false;
-                f.ClientSize = new Size(560, 320); f.BackColor = Theme.Bg; f.ForeColor = Theme.Text; f.Font = Theme.Body;
+                f.ClientSize = new Size(Theme.D(560), Theme.D(320)); f.BackColor = Theme.Bg; f.ForeColor = Theme.Text; f.Font = Theme.Body;
                 var tb = new TextBox { Multiline = true, ReadOnly = true, Font = Theme.Mono, BackColor = Theme.Card, ForeColor = Theme.Text,
-                    BorderStyle = BorderStyle.None, Location = new Point(12, 12), Size = new Size(536, 240), Text = sb.ToString() };
-                var apply = new RBtn { Text = best != null && max > 0 ? L.T("Áp dụng: ") + Config.ModeShortName(best.Mode) : L.T("Áp dụng"), Location = new Point(12, 268), Size = new Size(240, 36),
+                    BorderStyle = BorderStyle.None, Location = new Point(Theme.D(12), Theme.D(12)), Size = new Size(Theme.D(536), Theme.D(240)), Text = sb.ToString() };
+                var apply = new RBtn { Text = best != null && max > 0 ? L.T("Áp dụng: ") + Config.ModeShortName(best.Mode) : L.T("Áp dụng"), Location = new Point(Theme.D(12), Theme.D(268)), Size = new Size(Theme.D(240), Theme.D(36)),
                     Kind = RBtn.Kinds.Accent, DialogResult = DialogResult.Yes, Enabled = max > 0 };
-                var close = new RBtn { Text = L.T("Đóng"), Location = new Point(264, 268), Size = new Size(100, 36), DialogResult = DialogResult.Cancel };
+                var close = new RBtn { Text = L.T("Đóng"), Location = new Point(Theme.D(264), Theme.D(268)), Size = new Size(Theme.D(100), Theme.D(36)), DialogResult = DialogResult.Cancel };
                 f.Controls.AddRange(new Control[] { tb, apply, close });
                 f.CancelButton = close;
                 if (f.ShowDialog(this) == DialogResult.Yes && best != null)

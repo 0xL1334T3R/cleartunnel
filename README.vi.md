@@ -1,4 +1,4 @@
-# ClearTunnel 2.2
+# ClearTunnel 2.3
 
 **Tiếng Việt** | [English](README.md)
 
@@ -13,7 +13,7 @@ Tải bản dựng sẵn ở mục **[Releases](../../releases/latest)**: `Clear
 1. Giải nén, mở `ClearTunnel.exe`. App tự bật bảo vệ và đặt proxy Windows sang `127.0.0.1:8881`.
 2. **Kiểm tra file tải về** (khuyến nghị): so mã băm SHA-256 với file `SHA256SUMS.txt` trong cùng bản Release.
    ```powershell
-   Get-FileHash .\ClearTunnel-2.2.0-win.zip -Algorithm SHA256
+   Get-FileHash .\ClearTunnel-2.3.0-win.zip -Algorithm SHA256
    ```
 3. **Windows SmartScreen** có thể cảnh báo "Windows protected your PC" vì exe chưa được ký số (ký số cần chứng chỉ trả phí). Bấm *More info → Run anyway* nếu bạn đã kiểm tra mã băm. Muốn chắc chắn nhất thì tự build từ mã nguồn (mục "Build lại" bên dưới, chỉ mất vài giây).
 4. Gỡ cài đặt: thoát app từ khay hệ thống (proxy Windows được trả lại như cũ), rồi xoá thư mục. Dữ liệu còn lại ở `%APPDATA%\ClearTunnel\`.
@@ -31,7 +31,7 @@ Tải bản dựng sẵn ở mục **[Releases](../../releases/latest)**: `Clear
 | `--port 9000` | Dùng cổng khác |
 | `--no-sys-proxy` | Không động vào proxy Windows. Kèm `--headless` thì chạy song song được với bản đang dùng và không đọc/ghi bộ nhớ chế độ |
 | `--minimized` | Khởi động ẩn xuống khay |
-| `--mode 0..6` | Chọn chế độ vượt DPI cho lần chạy này (không lưu) |
+| `--mode 0..8` | Chọn chế độ vượt DPI cho lần chạy này (không lưu) |
 | `--probe` | Dò chế độ nào vào được các trang mẫu rồi in bảng kết quả (như nút trong app) |
 | `--dns-bench` | Đo tốc độ các máy chủ DoH (Cloudflare, Google, Quad9) rồi in bảng kết quả |
 | `--verbose` | Ghi log chi tiết |
@@ -40,12 +40,14 @@ Tải bản dựng sẵn ở mục **[Releases](../../releases/latest)**: `Clear
 ## Chế độ vượt DPI
 | Chế độ | Cách làm | Khi nào dùng |
 |---|---|---|
-| **Tự động** (mặc định) | Với từng trang: thử đi thẳng trước; không thấy máy chủ trả lời thì thử lần lượt chia bản ghi TLS → tách SNI → chia nhỏ, rồi **nhớ** cách nào chạy được | Hầu hết trường hợp |
+| **Tự động** (mặc định) | Với từng trang: thử đi thẳng trước; không thấy máy chủ trả lời thì thử các cách tách song song (ưu tiên cách chỉ cắt gói TCP, vì một số hệ chống DDoS hiểu sai khi chia bản ghi TLS), rồi **nhớ** cách nào chạy được | Hầu hết trường hợp |
 | Chia bản ghi TLS | Tách ClientHello thành 2 bản ghi TLS và 3 gói TCP | Cố định, mạnh nhất; vào được Steam, Workshop |
 | Tách SNI (TCP) | Cắt gói TCP ở byte đầu, trước SNI và giữa SNI | Dự phòng |
 | Chia nhỏ nhiều mảnh | Chia phần đầu tới hết SNI thành nhiều mảnh N byte | Kiểu GreenTunnel; chập chờn với một số trang |
 | Phân mảnh sâu | Chia ClientHello thành 5 bản ghi TLS nhỏ, mỗi bản ghi một gói TCP, SNI bị cắt đôi giữa hai bản ghi | Khi nhà mạng ghép được 2 mảnh. Vào được Steam rất nhanh |
 | Tách byte đầu | Gửi 1 byte, rồi gửi phần còn lại | Nhẹ nhất |
+| Đảo thứ tự (thử nghiệm) | Mảnh đầu gửi TTL = 1 nên tới sau | Thử khi các cách khác thất bại |
+| Byte khẩn (thử nghiệm) | Chèn một byte OOB giữa tên miền | Thử khi các cách khác thất bại |
 | Tắt | Chỉ dùng DNS mã hoá | Khi nhà mạng chỉ chặn bằng DNS |
 
 Chỉ gói đầu tiên của mỗi kết nối bị tách. Phần còn lại được chuyển tiếp thẳng với bộ đệm 64 KB và tắt Nagle, nên tốc độ gần như không giảm.
@@ -53,7 +55,7 @@ Chỉ gói đầu tiên của mỗi kết nối bị tách. Phần còn lại đ
 ### Chế độ Tự động hoạt động thế nào
 1. Trang không bị chặn → đi thẳng, **không tách gói** (không lỗi với ngân hàng, nhanh hơn).
 2. Trang bị chặn → sau tối đa 3 giây (`ProbeTimeoutMs`) không thấy ServerHello thì đóng kết nối, mở lại bằng cách tách kế tiếp. Trình duyệt chưa gửi thêm gì nên việc thử lại an toàn.
-3. Cách chạy được lưu theo tên miền gốc (ví dụ `steampowered.com`) trong `%APPDATA%\ClearTunnel\strategies.json`, giữ 24 giờ, và **xoá khi đổi mạng** (Wi-Fi khác, 4G...). Chỉ lần đầu vào một trang bị chặn mới chậm thêm vài giây.
+3. Cách chạy được lưu theo tên miền gốc (ví dụ `steampowered.com`) trong `%APPDATA%\ClearTunnel\strategies.v2.json`, giữ 24 giờ, và **xoá khi đổi mạng** (Wi-Fi khác, 4G...). Chỉ lần đầu vào một trang bị chặn mới chậm thêm vài giây.
 4. Không cách nào được (máy chủ hỏng) → nhớ 60 giây rồi gửi kiểu mạnh nhất để khỏi thử lại liên tục.
 
 Nút **Dò chế độ tốt nhất** chạy thử từng chế độ trên Steam Store, Steam Community, YouTube, Google và GitHub bằng proxy tạm (cổng ngẫu nhiên, không đụng proxy Windows), rồi đề xuất chế độ phù hợp. **Xoá bộ nhớ chế độ** buộc app học lại.
@@ -90,7 +92,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 Dùng trình biên dịch C# có sẵn trong Windows (.NET Framework 4.8, ngôn ngữ C# 5), không cần cài thêm gì. Kết quả nằm ở `bin\ClearTunnel.exe`.
 
-Dữ liệu lưu tại `%APPDATA%\ClearTunnel\`: `config.json` (cài đặt), `strategies.json` (chế độ đã học), `proxy-backup.v2.json` (bản sao proxy Windows để khôi phục).
+Dữ liệu lưu tại `%APPDATA%\ClearTunnel\`: `config.json` (cài đặt), `strategies.v2.json` (chế độ đã học), `proxy-backup.v2.json` (bản sao proxy Windows để khôi phục).
 
 ## Kiểm thử
 ```powershell
@@ -105,11 +107,11 @@ Không cần internet và không đụng proxy Windows.
 # 2. Build bản sạch + đóng gói
 powershell -ExecutionPolicy Bypass -File build.ps1 -OutDir "$PWD\dist\ClearTunnel"
 Copy-Item README.md, README.vi.md, LICENSE dist\ClearTunnel\
-Compress-Archive dist\ClearTunnel\* dist\ClearTunnel-2.2.0-win.zip -Force
-Get-FileHash dist\ClearTunnel-2.2.0-win.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower()) *ClearTunnel-2.2.0-win.zip" } | Set-Content dist\SHA256SUMS.txt
+Compress-Archive dist\ClearTunnel\* dist\ClearTunnel-2.3.0-win.zip -Force
+Get-FileHash dist\ClearTunnel-2.3.0-win.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower()) *ClearTunnel-2.3.0-win.zip" } | Set-Content dist\SHA256SUMS.txt
 # 3. Gắn thẻ và đăng Release (cần GitHub CLI: gh auth login)
-git tag v2.2.0 ; git push origin v2.2.0
-gh release create v2.2.0 dist\ClearTunnel-2.2.0-win.zip dist\SHA256SUMS.txt --title "ClearTunnel 2.2.0" --notes-file RELEASE_NOTES.md
+git tag v2.3.0 ; git push origin v2.3.0
+gh release create v2.3.0 dist\ClearTunnel-2.3.0-win.zip dist\SHA256SUMS.txt --title "ClearTunnel 2.3.0" --notes-file RELEASE_NOTES.md
 ```
 Mỗi Release nên ghi rõ: tính năng mới, lỗi đã sửa, mã băm SHA-256, và nhắc "bản chưa ký số". Không đưa file exe vào mã nguồn (đã có `.gitignore`).
 

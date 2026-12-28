@@ -1,4 +1,4 @@
-# ClearTunnel 2.2
+# ClearTunnel 2.3
 
 [Tiếng Việt](README.vi.md) | **English**
 
@@ -12,7 +12,7 @@ Get `ClearTunnel-<version>-win.zip` from **[Releases](../../releases/latest)** (
 1. Unzip and run `ClearTunnel.exe`. It turns protection on and points the Windows proxy to `127.0.0.1:8881`.
 2. Check the download against `SHA256SUMS.txt` from the same release:
    ```powershell
-   Get-FileHash .\ClearTunnel-2.2.0-win.zip -Algorithm SHA256
+   Get-FileHash .\ClearTunnel-2.3.0-win.zip -Algorithm SHA256
    ```
 3. The exe is **not code-signed**, so Windows SmartScreen may warn. Check the hash, or build it yourself (see below).
 4. To uninstall, quit from the tray icon (the Windows proxy is restored), then delete the folder. Settings stay in `%APPDATA%\ClearTunnel\`.
@@ -26,7 +26,7 @@ If the app is killed (Task Manager, crash), a small watchdog process (also named
 | `--port 9000` | Use another port |
 | `--no-sys-proxy` | Do not touch the Windows proxy. With `--headless`, can run next to the normal instance |
 | `--minimized` | Start in the tray |
-| `--mode 0..6` | Bypass mode for this run only |
+| `--mode 0..8` | Bypass mode for this run only |
 | `--lang vi\|en` | Interface language for this run only |
 | `--probe` | Try each mode on sample sites and print a table |
 | `--dns-bench` | Measure the DoH servers |
@@ -36,12 +36,14 @@ If the app is killed (Task Manager, crash), a small watchdog process (also named
 ## Bypass modes
 | Mode | What it does |
 |---|---|
-| **Auto** (default) | Per site: try direct first; if no ServerHello arrives, try TLS record split, SNI split, chunked, deep split, then remember what worked for 24 hours (cleared when the network changes) |
+| **Auto** (default) | Per site: try direct first; if no ServerHello arrives, try splitting (TCP-only splits are preferred over TLS record splits, which some anti-DDoS frontends mishandle), then remember what worked for 24 hours (cleared when the network changes) |
 | Split TLS record | ClientHello as 2 TLS records in 3 TCP packets |
 | Split SNI | TCP cuts at the first byte, before the SNI and inside it |
 | Many small chunks | The start of the hello, up to the SNI, in N-byte pieces |
 | Deep split | 5 small TLS records, one per packet, SNI cut in two |
 | Split first byte | 1 byte, then the rest |
+| Disorder (experimental) | First piece sent with TTL 1 so it arrives last |
+| Urgent byte (experimental) | An out-of-band byte inside the domain name |
 | Off | Encrypted DNS only |
 
 Only the first packet of each connection is split; the rest is relayed directly, so speed is barely affected. Splitting applies to ports 443 and 8443. The proxy never edits the ClientHello (no padding, no SNI case changes): that would break the TLS Finished hash.

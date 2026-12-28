@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -63,6 +63,23 @@ namespace ClearTunnel
             if (e.Expires < Now()) { _map.TryRemove(key, out e); return false; }
             mode = e.Mode;
             return true;
+        }
+
+        // Các chế độ đang được dùng nhiều nhất (trừ đi thẳng), nhiều trước.
+        public List<int> Popular()
+        {
+            var count = new Dictionary<int, int>();
+            long now = Now();
+            foreach (var e in _map.Values)
+            {
+                if (e.Mode < 0 || e.Mode == (int)DesyncMode.Off || e.Expires < now) continue;
+                int c;
+                count.TryGetValue(e.Mode, out c);
+                count[e.Mode] = c + 1;
+            }
+            var list = new List<int>(count.Keys);
+            list.Sort((x, y) => count[y] != count[x] ? count[y].CompareTo(count[x]) : x.CompareTo(y));
+            return list;
         }
 
         public void Set(string host, int mode) { Put(host, mode, TtlSeconds); }

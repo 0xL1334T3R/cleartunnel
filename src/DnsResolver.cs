@@ -14,7 +14,8 @@ namespace ClearTunnel
     {
         sealed class CacheEntry { public IPAddress[] Addrs; public DateTime Expires; }
 
-        const int MinTtl = 60, MaxTtl = 3600;
+        const int MaxTtl = 3600, StaleSeconds = 600, DohConnections = 8;
+        public int MinTtlSeconds = 60;
         readonly HttpClient _http;
         volatile string[] _endpoints;
         readonly bool _doh, _fallback, _ipv6;
@@ -29,12 +30,28 @@ namespace ClearTunnel
             _endpoints = DohPresets.EndpointsFor(cfg.DohUrl);
             var handler = new HttpClientHandler { UseProxy = false, Proxy = null, AllowAutoRedirect = false };
             _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+            Tune(_endpoints);
         }
 
         public void ClearCache() { _cache.Clear(); }
 
         // Đổi máy chủ DoH đang dùng ngay, không cần khởi động lại proxy.
-        public void SetEndpoint(string url) { _endpoints = DohPresets.EndpointsFor(url); _cache.Clear(); }
+        public void SetEndpoint(string url) { _endpoints = DohPresets.EndpointsFor(url); Tune(_endpoints); _cache.Clear(); }
+
+        // .NET Framework mặc định chỉ mở 2 kết nối tới một máy chủ và chèn thêm một lượt "100-continue" cho mỗi POST:
+        // cả hai làm DoH chậm khi một trang cần phân giải nhiều tên miền cùng lúc.
+        static void Tune(string[] urls)
+        {
+            foreach (string url in urls)
+            {
+                Uri u;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out u)) continue;
+                ServicePoint sp = ServicePointManager.FindServicePoint(u);
+                sp.ConnectionLimit = DohConnections;
+                sp.Expect100Continue = false;
+                sp.UseNagleAlgorithm = false;
+            }
+        }
 
         // Thời gian (ms) một truy vấn DoH tới đúng máy chủ này (không cache, không dự phòng).
         public async Task<long> TimeQueryAsync(string url, string host)
@@ -51,12 +68,22 @@ namespace ClearTunnel
             if (IPAddress.TryParse(host, out literal)) return Task.FromResult(new[] { literal });
 
             CacheEntry e;
-            if (_cache.TryGetValue(host, out e) && e.Expires > DateTime.UtcNow)
+            if (_cache.TryGetValue(host, out e))
             {
-                System.Threading.Interlocked.Increment(ref Stats.DnsCacheHits);
-                return Task.FromResult(e.Addrs);
+                DateTime now = DateTime.UtcNow;
+                // Mới hết hạn: trả ngay kết quả cũ và làm mới ở nền, người dùng không phải chờ.
+                if (e.Expires.AddSeconds(StaleSeconds) > now)
+                {
+                    System.Threading.Interlocked.Increment(ref Stats.DnsCacheHits);
+                    if (e.Expires <= now) Lookup(host).ContinueWith(t => { var x = t.Exception; });
+                    return Task.FromResult(e.Addrs);
+                }
             }
+            return Lookup(host);
+        }
 
+        Task<IPAddress[]> Lookup(string host)
+        {
             var tcs = new TaskCompletionSource<IPAddress[]>();
             var existing = _inflight.GetOrAdd(host, tcs.Task);
             if (existing != tcs.Task) return existing;
@@ -72,7 +99,7 @@ namespace ClearTunnel
                 DnsAnswer r = await ResolveCoreAsync(host).ConfigureAwait(false);
                 IPAddress[] addrs = r.Addresses.ToArray();
                 if (_cache.Count >= 4096) _cache.Clear();   // không để cache phình mãi khi chạy nhiều ngày
-                _cache[host] = new CacheEntry { Addrs = addrs, Expires = DateTime.UtcNow.AddSeconds(Math.Max(MinTtl, Math.Min(MaxTtl, r.Ttl))) };
+                _cache[host] = new CacheEntry { Addrs = addrs, Expires = DateTime.UtcNow.AddSeconds(Math.Max(MinTtlSeconds, Math.Min(MaxTtl, r.Ttl))) };
                 tcs.TrySetResult(addrs);
             }
             catch (Exception ex) { tcs.TrySetException(ex); }
