@@ -38,7 +38,7 @@ namespace ClearTunnel
             string server = "127.0.0.1:" + port;
             using (var k = Registry.CurrentUser.OpenSubKey(KeyPath, true))
             {
-                if (k == null) throw new InvalidOperationException("Không mở được khoá Internet Settings.");
+                if (k == null) throw new InvalidOperationException(L.T("Không mở được khoá Internet Settings."));
                 if (!File.Exists(BackupPath))
                 {
                     var b = new Backup
@@ -55,7 +55,7 @@ namespace ClearTunnel
                 k.SetValue("ProxyOverride", Override, RegistryValueKind.String);
             }
             Notify();
-            Log.Info("Hệ thống", "Đã đặt proxy Windows → " + server);
+            Log.Info(L.T("Hệ thống"), L.T("Đã đặt proxy Windows → ") + server);
         }
 
         public static void Restore()
@@ -73,9 +73,9 @@ namespace ClearTunnel
                 }
                 File.Delete(BackupPath);
                 Notify();
-                Log.Info("Hệ thống", "Đã khôi phục proxy Windows như cũ.");
+                Log.Info(L.T("Hệ thống"), L.T("Đã khôi phục proxy Windows như cũ."));
             }
-            catch (Exception ex) { Log.Error("Hệ thống", "Khôi phục proxy lỗi: " + ex.Message); }
+            catch (Exception ex) { Log.Error(L.T("Hệ thống"), L.T("Khôi phục proxy lỗi: ") + ex.Message); }
         }
 
         // Nếu lần trước app bị tắt đột ngột, proxy Windows vẫn trỏ vào ClearTunnel → mất mạng. Sửa lại.
@@ -83,10 +83,12 @@ namespace ClearTunnel
         {
             if (File.Exists(BackupPath))
             {
-                Log.Warn("Hệ thống", "Phát hiện proxy còn sót từ lần chạy trước, đang khôi phục.");
+                Log.Warn(L.T("Hệ thống"), L.T("Phát hiện proxy còn sót từ lần chạy trước, đang khôi phục."));
                 Restore();
             }
         }
+
+        public static bool HasBackup { get { return File.Exists(BackupPath); } }
 
         public static void ForceOff()
         {
@@ -94,16 +96,16 @@ namespace ClearTunnel
                 if (k != null) k.SetValue("ProxyEnable", 0, RegistryValueKind.DWord);
             try { File.Delete(BackupPath); } catch { }
             Notify();
-            Log.Info("Hệ thống", "Đã tắt hẳn proxy Windows.");
+            Log.Info(L.T("Hệ thống"), L.T("Đã tắt hẳn proxy Windows."));
         }
 
         public static string Describe()
         {
             using (var k = Registry.CurrentUser.OpenSubKey(KeyPath, false))
             {
-                if (k == null) return "không rõ";
+                if (k == null) return L.T("không rõ");
                 bool on = Convert.ToInt32(k.GetValue("ProxyEnable", 0)) == 1;
-                return on ? "BẬT → " + (k.GetValue("ProxyServer") as string) : "TẮT";
+                return on ? L.T("BẬT → ") + (k.GetValue("ProxyServer") as string) : L.T("TẮT");
             }
         }
 
@@ -111,6 +113,44 @@ namespace ClearTunnel
         {
             if (v == null) { try { k.DeleteValue(name, false); } catch { } }
             else k.SetValue(name, v, RegistryValueKind.String);
+        }
+    }
+
+    // Tiến trình phụ: nếu app chính bị tắt đột ngột (Task Manager, lỗi) khi proxy Windows còn trỏ vào nó,
+    // trả proxy về như cũ để máy không "mất mạng".
+    public static class Watchdog
+    {
+        static bool _started;
+
+        public static void Start()
+        {
+            if (_started) return;
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(System.Windows.Forms.Application.ExecutablePath,
+                    "--watchdog " + System.Diagnostics.Process.GetCurrentProcess().Id) { UseShellExecute = false, CreateNoWindow = true };
+                using (System.Diagnostics.Process.Start(psi)) { }
+                _started = true;
+            }
+            catch (Exception ex) { Log.Debug("Watchdog", ex.Message); }
+        }
+
+        // dryRun: chỉ báo sẽ làm gì qua mã thoát (10 = sẽ khôi phục, 11 = không làm gì), không đụng registry.
+        public static int Run(string pidText, bool dryRun)
+        {
+            int pid;
+            if (!int.TryParse(pidText, out pid)) return 1;
+            try { using (var p = System.Diagnostics.Process.GetProcessById(pid)) p.WaitForExit(); }
+            catch (ArgumentException) { }          // tiến trình đã thoát từ trước
+            catch (Exception) { return 1; }
+
+            // Đã có bản ClearTunnel khác đang chạy (vừa khởi động lại) thì để bản đó lo.
+            System.Threading.Mutex other;
+            if (System.Threading.Mutex.TryOpenExisting(@"Local\ClearTunnel2_SingleInstance", out other)) { other.Dispose(); return 11; }
+            if (!SystemProxy.HasBackup) return 11;
+            if (dryRun) return 10;
+            SystemProxy.RecoverStale();
+            return 0;
         }
     }
 
@@ -152,7 +192,7 @@ namespace ClearTunnel
                 var best = DohBench.Best(rows);
                 if (DohBench.WorthSwitching(rows, best, Config.DohUrl)) SetDoh(best.Url, best.Name);
             }
-            catch (Exception ex) { Log.Warn("DNS", "Không tự chọn được DoH: " + ex.Message); }
+            catch (Exception ex) { Log.Warn("DNS", L.T("Không tự chọn được DoH: ") + ex.Message); }
         }
 
         public void SetDoh(string url, string name)
@@ -164,8 +204,8 @@ namespace ClearTunnel
                 Config = c;
                 if (_dns != null) _dns.SetEndpoint(url);
             }
-            try { c.Save(); } catch (Exception ex) { Log.Warn("DNS", "Không lưu được cài đặt: " + ex.Message); }
-            Log.Info("DNS", "Đã chọn máy chủ DoH nhanh nhất: " + name);
+            try { c.Save(); } catch (Exception ex) { Log.Warn("DNS", L.T("Không lưu được cài đặt: ") + ex.Message); }
+            Log.Info("DNS", L.T("Đã chọn máy chủ DoH nhanh nhất: ") + name);
             Raise();
         }
 
@@ -177,7 +217,7 @@ namespace ClearTunnel
             // Đổi mạng (Wi-Fi khác, 4G...) thì cách chặn có thể khác → học lại từ đầu.
             NetworkChange.NetworkAddressChanged += delegate
             {
-                if (Strategies.Count > 0) { Strategies.Clear(); Log.Info("Tự động", "Mạng thay đổi, xoá bộ nhớ chế độ để học lại."); }
+                if (Strategies.Count > 0) { Strategies.Clear(); Log.Info(L.T("Tự động"), L.T("Mạng thay đổi, xoá bộ nhớ chế độ để học lại.")); }
             };
         }
 
@@ -196,8 +236,8 @@ namespace ClearTunnel
                 if (Config.AutoPickDoh && !_autoPicked) { _autoPicked = true; var __ = AutoPickDohAsync(); }
                 if (Config.AutoSystemProxy && !NoSystemProxy)
                 {
-                    try { SystemProxy.Apply(Config.Port); _appliedSysProxy = true; }
-                    catch (Exception ex) { Log.Error("Hệ thống", "Không đặt được proxy Windows: " + ex.Message); }
+                    try { SystemProxy.Apply(Config.Port); _appliedSysProxy = true; Watchdog.Start(); }
+                    catch (Exception ex) { Log.Error(L.T("Hệ thống"), L.T("Không đặt được proxy Windows: ") + ex.Message); }
                 }
             }
             Raise();
@@ -212,7 +252,7 @@ namespace ClearTunnel
                 _server.Stop(); _server = null;
                 _dns.Dispose(); _dns = null;
                 Strategies.Flush();
-                Log.Info("Proxy", "Đã dừng.");
+                Log.Info("Proxy", L.T("Đã dừng."));
             }
             Raise();
         }
@@ -225,7 +265,7 @@ namespace ClearTunnel
             if (was) Start();
         }
 
-        public void ClearDns() { var d = _dns; if (d != null) d.ClearCache(); Log.Info("DNS", "Đã xoá cache DNS."); }
+        public void ClearDns() { var d = _dns; if (d != null) d.ClearCache(); Log.Info("DNS", L.T("Đã xoá cache DNS.")); }
 
         void Raise() { var h = StateChanged; if (h != null) h(); }
     }

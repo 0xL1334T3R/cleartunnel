@@ -34,6 +34,12 @@ namespace ClearTunnel
         // Quiet = proxy thử nghiệm (nút "Dò chế độ"): không ghi nhật ký, không cộng vào thống kê.
         public bool Quiet { get; set; }
         public int ActualPort { get; private set; }
+        // Giới hạn để một thiết bị lỗi (hoặc kẻ xấu trong LAN) không làm cạn tài nguyên máy.
+        public int MaxClients { get; set; }
+        // Một chiều đã đóng mà chiều còn lại im lặng quá lâu thì đóng hẳn, tránh kết nối treo tích dần.
+        public int HalfCloseIdleMs { get; set; }
+        int _clients;
+        sealed class Activity { public long Ticks; }
 
         sealed class Session
         {
@@ -50,6 +56,8 @@ namespace ClearTunnel
 
         public ProxyServer(Config cfg, DnsResolver dns, StrategyStore store = null)
         {
+            MaxClients = 2048;
+            HalfCloseIdleMs = 120000;
             _cfg = cfg;
             _dns = dns;
             _store = store ?? new StrategyStore(null);
@@ -59,7 +67,7 @@ namespace ClearTunnel
             {
                 string pass = cfg.GetProxyPassword();
                 if (string.IsNullOrEmpty(cfg.ProxyUser) || string.IsNullOrEmpty(pass))
-                    throw new InvalidOperationException("Chế độ LAN cần tên đăng nhập và mật khẩu proxy.");
+                    throw new InvalidOperationException(L.T("Chế độ LAN cần tên đăng nhập và mật khẩu proxy."));
                 _authToken = Convert.ToBase64String(Encoding.UTF8.GetBytes(cfg.ProxyUser + ":" + pass));
             }
         }
@@ -78,7 +86,7 @@ namespace ClearTunnel
             ActualPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
             _running = true;
             Task.Run(() => AcceptLoop());
-            Note("Proxy", string.Format("Đang lắng nghe {0}:{1} — chế độ {2}", _cfg.ListenAddress, ActualPort, Config.ModeShortName(_cfg.Mode)));
+            Note("Proxy", string.Format(L.T("Đang lắng nghe {0}:{1} — chế độ {2}"), _cfg.ListenAddress, ActualPort, Config.ModeShortName(_cfg.Mode)));
         }
 
         public void Stop()
@@ -101,10 +109,12 @@ namespace ClearTunnel
                 catch (SocketException ex)
                 {
                     if (!_running) break;
-                    Warn("Proxy", "Lỗi nhận kết nối: " + ex.Message);
+                    Warn("Proxy", L.T("Lỗi nhận kết nối: ") + ex.Message);
                     retry = true;
                 }
                 if (retry) { await Task.Delay(50).ConfigureAwait(false); continue; }
+                if (Volatile.Read(ref _clients) >= MaxClients) { try { c.Close(); } catch { } continue; }
+                Interlocked.Increment(ref _clients);
                 var _ = HandleAsync(c);
             }
         }
@@ -143,6 +153,8 @@ namespace ClearTunnel
 
                     if (_needAuth && !CheckAuth(req))
                     {
+                        // Gửi sai mật khẩu thì chờ 1 giây mới trả lời để làm chậm việc dò mật khẩu.
+                        if (req.Header("Proxy-Authorization") != null) await Task.Delay(1000).ConfigureAwait(false);
                         await RespondRaw(s.Cs, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"ClearTunnel\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         return;
                     }
@@ -156,13 +168,14 @@ namespace ClearTunnel
                 if (_running && !(ex is ObjectDisposedException) && !(ex is IOException))
                 {
                     Inc(ref Stats.Errors);
-                    Dbg("Proxy", "Lỗi kết nối: " + Inner(ex).Message);
+                    Dbg("Proxy", L.T("Lỗi kết nối: ") + Inner(ex).Message);
                 }
             }
             finally
             {
                 Close(client);
                 if (s.Origin != null) Close(s.Origin);
+                Interlocked.Decrement(ref _clients);
                 if (!Quiet) Interlocked.Decrement(ref Stats.Active);
             }
         }
@@ -221,7 +234,7 @@ namespace ClearTunnel
                 else
                 {
                     var parts = Desync.SplitTls(hello, len, mode, _cfg.ChunkSize);
-                    if (parts.Count > 1) { Inc(ref Stats.Desynced); Dbg("DPI", host + " → " + parts.Count + " mảnh"); }
+                    if (parts.Count > 1) { Inc(ref Stats.Desynced); Dbg("DPI", host + " → " + parts.Count + L.T(" mảnh")); }
                     await SendParts(rs, parts).ConfigureAwait(false);
                 }
                 await Relay(s.Client, remote).ConfigureAwait(false);
@@ -279,7 +292,7 @@ namespace ClearTunnel
                 if (r.Ok)
                 {
                     if (!known || remembered != (int)mode)
-                        Note("Tự động", StrategyStore.KeyFor(host) + " → " + Config.ModeShortName((int)mode));
+                        Note(L.T("Tự động"), StrategyStore.KeyFor(host) + " → " + Config.ModeShortName((int)mode));
                     _store.Set(host, (int)mode);
                     return new Handshake { Remote = remote, First = r.Data, FirstLen = r.Len };
                 }
@@ -300,7 +313,7 @@ namespace ClearTunnel
             if (order.Count > 0)
             {
                 _store.MarkFailed(host);
-                Warn("Tự động", StrategyStore.KeyFor(host) + ": không chế độ nào nhận được phản hồi, dùng chia bản ghi TLS.");
+                Warn(L.T("Tự động"), StrategyStore.KeyFor(host) + L.T(": không chế độ nào nhận được phản hồi, dùng chia bản ghi TLS."));
             }
             return new Handshake { Remote = remote };
         }
@@ -511,15 +524,15 @@ namespace ClearTunnel
             string target = host + ":" + port;
             IPAddress[] ips = null;
             try { ips = await _dns.ResolveAsync(host).ConfigureAwait(false); }
-            catch (Exception ex) { Warn("DNS", "Không phân giải được " + host + ": " + Inner(ex).Message); }
+            catch (Exception ex) { Warn("DNS", L.T("Không phân giải được ") + host + ": " + Inner(ex).Message); }
             if (ips == null) return new ConnResult { Fail = FailDns };
 
             string why = Forbidden(ips, port);
-            if (why != null) { Warn("Bảo mật", "Chặn " + target + ": " + why); return new ConnResult { Fail = FailForbidden }; }
+            if (why != null) { Warn(L.T("Bảo mật"), L.T("Chặn ") + target + ": " + why); return new ConnResult { Fail = FailForbidden }; }
 
             TcpClient c = null;
             try { c = await Connect(ips, port, _cfg.ConnectTimeoutMs).ConfigureAwait(false); }
-            catch (Exception ex) { Warn("Proxy", "Không kết nối được " + target + ": " + Inner(ex).Message); Inc(ref Stats.Errors); }
+            catch (Exception ex) { Warn("Proxy", L.T("Không kết nối được ") + target + ": " + Inner(ex).Message); Inc(ref Stats.Errors); }
             if (c == null) return new ConnResult { Fail = FailConnect };
             _open[c] = 0;
             return new ConnResult { Client = c };
@@ -554,8 +567,9 @@ namespace ClearTunnel
                 byte[] pass = await s.Cr.ReadExactAsync(pl[0], T).ConfigureAwait(false);
                 string token = Convert.ToBase64String(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(user) + ":" + Encoding.UTF8.GetString(pass)));
                 bool ok = av[0] == 1 && FixedTimeEquals(token, _authToken);
+                if (!ok) await Task.Delay(1000).ConfigureAwait(false);
                 await cs.WriteAsync(new byte[] { 1, (byte)(ok ? 0 : 1) }, 0, 2).ConfigureAwait(false);
-                if (!ok) { Warn("Bảo mật", "SOCKS5: sai tên đăng nhập hoặc mật khẩu."); return; }
+                if (!ok) { Warn(L.T("Bảo mật"), L.T("SOCKS5: sai tên đăng nhập hoặc mật khẩu.")); return; }
             }
             else
             {
@@ -629,7 +643,7 @@ namespace ClearTunnel
                 last = ct.Exception != null ? ct.Exception.InnerException : null;
             }
             Abandon(pending);
-            throw last ?? new TimeoutException("Hết thời gian kết nối");
+            throw last ?? new TimeoutException(L.T("Hết thời gian kết nối"));
         }
 
         static void Abandon(List<Task<TcpClient>> pending)
@@ -654,22 +668,36 @@ namespace ClearTunnel
 
         async Task Relay(TcpClient a, TcpClient b)
         {
-            var up = Pump(a, b, true);
-            var down = Pump(b, a, false);
-            await Task.WhenAll(up, down).ConfigureAwait(false);
+            var seen = new Activity();
+            var up = Pump(a, b, true, seen);
+            var down = Pump(b, a, false, seen);
+            Task first = await Task.WhenAny(up, down).ConfigureAwait(false);
+            Task rest = first == up ? down : up;
+            while (!rest.IsCompleted)
+            {
+                long before = Interlocked.Read(ref seen.Ticks);
+                using (var stop = new CancellationTokenSource())
+                {
+                    await Task.WhenAny(rest, Task.Delay(HalfCloseIdleMs, stop.Token)).ConfigureAwait(false);
+                    stop.Cancel();
+                }
+                if (!rest.IsCompleted && Interlocked.Read(ref seen.Ticks) == before) { Close(a); Close(b); break; }
+            }
+            await rest.ConfigureAwait(false);
         }
 
-        async Task Pump(TcpClient from, TcpClient to, bool upload)
+        async Task Pump(TcpClient from, TcpClient to, bool upload, Activity seen)
         {
             var buf = new byte[RelayBuffer];
-            var src = from.GetStream();
-            var dst = to.GetStream();
             try
             {
+                var src = from.GetStream();
+                var dst = to.GetStream();
                 int n;
                 while ((n = await src.ReadAsync(buf, 0, buf.Length).ConfigureAwait(false)) > 0)
                 {
                     await dst.WriteAsync(buf, 0, n).ConfigureAwait(false);
+                    Interlocked.Increment(ref seen.Ticks);
                     if (upload) Add(ref Stats.BytesUp, n); else Add(ref Stats.BytesDown, n);
                 }
                 // Bên này đã gửi xong: báo cho bên kia (half-close), chờ chiều ngược lại kết thúc.
@@ -707,10 +735,13 @@ namespace ClearTunnel
 
         string Forbidden(IPAddress[] ips, int port)
         {
-            foreach (var ip in ips)
+            foreach (var raw in ips)
             {
-                if (IPAddress.IsLoopback(ip) && port == ActualPort) return "vòng lặp proxy";
-                if (_cfg.AllowLan && _cfg.BlockPrivateTargets && IsPrivate(ip)) return "địa chỉ mạng nội bộ";
+                // ::ffff:127.0.0.1 và 0.0.0.0 / :: cũng là máy này, không được lọt qua kiểm tra.
+                IPAddress ip = raw.IsIPv4MappedToIPv6 ? raw.MapToIPv4() : raw;
+                bool any = ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any);
+                if ((any || IPAddress.IsLoopback(ip)) && port == ActualPort) return L.T("vòng lặp proxy");
+                if (_cfg.AllowLan && _cfg.BlockPrivateTargets && (any || IsPrivate(ip))) return L.T("địa chỉ mạng nội bộ");
             }
             return null;
         }

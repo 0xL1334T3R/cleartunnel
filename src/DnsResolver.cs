@@ -41,7 +41,7 @@ namespace ClearTunnel
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             DnsAnswer r = await QueryAsync(url, host, 1).ConfigureAwait(false);
-            if (r.Addresses.Count == 0) throw new Exception("Không có bản ghi A");
+            if (r.Addresses.Count == 0) throw new Exception(L.T("Không có bản ghi A"));
             return sw.ElapsedMilliseconds;
         }
 
@@ -71,6 +71,7 @@ namespace ClearTunnel
                 System.Threading.Interlocked.Increment(ref Stats.DnsQueries);
                 DnsAnswer r = await ResolveCoreAsync(host).ConfigureAwait(false);
                 IPAddress[] addrs = r.Addresses.ToArray();
+                if (_cache.Count >= 4096) _cache.Clear();   // không để cache phình mãi khi chạy nhiều ngày
                 _cache[host] = new CacheEntry { Addrs = addrs, Expires = DateTime.UtcNow.AddSeconds(Math.Max(MinTtl, Math.Min(MaxTtl, r.Ttl))) };
                 tcs.TrySetResult(addrs);
             }
@@ -98,25 +99,25 @@ namespace ClearTunnel
                         list.AddRange(ra.Addresses);
                         if (r6 != null) { list.AddRange(r6.Addresses); if (r6.Addresses.Count > 0) ttl = Math.Min(ttl, r6.Ttl); }
                         if (list.Count > 0) return new DnsAnswer { Addresses = list, Ttl = ttl };
-                        if (ra.Rcode == 3) throw new Exception("Tên miền không tồn tại (NXDOMAIN)");
-                        dohError = "DoH không trả về địa chỉ nào";
+                        if (ra.Rcode == 3) throw new Exception(L.T("Tên miền không tồn tại (NXDOMAIN)"));
+                        dohError = L.T("DoH không trả về địa chỉ nào");
                         break;
                     }
                     catch (Exception ex)
                     {
                         dohError = ex.Message;
-                        if (ex.Message.StartsWith("Tên miền không tồn tại")) throw;
+                        if (ex.Message.StartsWith(L.T("Tên miền không tồn tại"))) throw;
                     }
                 }
-                if (!_fallback) throw new Exception("DoH lỗi: " + dohError);
-                Log.Warn("DNS", "DoH lỗi với " + host + " (" + dohError + "), chuyển sang DNS hệ thống.");
+                if (!_fallback) throw new Exception(L.T("DoH lỗi: ") + dohError);
+                Log.Warn("DNS", L.T("DoH lỗi với ") + host + " (" + dohError + L.T("), chuyển sang DNS hệ thống."));
             }
 
             IPAddress[] sys = await Dns.GetHostAddressesAsync(host).ConfigureAwait(false);
             var filtered = new List<IPAddress>();
             foreach (var ip in sys) if (ip.AddressFamily == AddressFamily.InterNetwork) filtered.Add(ip);
             if (_ipv6) foreach (var ip in sys) if (ip.AddressFamily == AddressFamily.InterNetworkV6) filtered.Add(ip);
-            if (filtered.Count == 0) throw new Exception("Không tìm thấy địa chỉ IP cho " + host);
+            if (filtered.Count == 0) throw new Exception(L.T("Không tìm thấy địa chỉ IP cho ") + host);
             return new DnsAnswer { Addresses = filtered, Ttl = 300 };
         }
 
@@ -141,7 +142,7 @@ namespace ClearTunnel
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             DnsAnswer r = await QueryAsync(_endpoints[0], "cloudflare.com", 1).ConfigureAwait(false);
-            if (r.Addresses.Count == 0) throw new Exception("Máy chủ trả lời nhưng không có bản ghi A");
+            if (r.Addresses.Count == 0) throw new Exception(L.T("Máy chủ trả lời nhưng không có bản ghi A"));
             return "cloudflare.com → " + r.Addresses[0] + " (" + sw.ElapsedMilliseconds + " ms)";
         }
 
@@ -160,12 +161,12 @@ namespace ClearTunnel
         public static byte[] BuildQuery(string host, ushort qtype)
         {
             host = host.TrimEnd('.');
-            if (host.Length == 0 || host.Length > 253) throw new ArgumentException("Tên miền không hợp lệ");
+            if (host.Length == 0 || host.Length > 253) throw new ArgumentException(L.T("Tên miền không hợp lệ"));
             var buf = new List<byte>(host.Length + 18);
             buf.AddRange(new byte[] { 0, 0, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0 }); // ID=0 (RFC 8484), RD=1, QDCOUNT=1
             foreach (string label in host.Split('.'))
             {
-                if (label.Length == 0 || label.Length > 63) throw new ArgumentException("Nhãn tên miền không hợp lệ: " + host);
+                if (label.Length == 0 || label.Length > 63) throw new ArgumentException(L.T("Nhãn tên miền không hợp lệ: ") + host);
                 buf.Add((byte)label.Length);
                 foreach (char ch in label) buf.Add((byte)ch);
             }
@@ -177,7 +178,7 @@ namespace ClearTunnel
 
         public static DnsAnswer Parse(byte[] d, ushort qtype)
         {
-            if (d.Length < 12) throw new Exception("Gói DNS quá ngắn");
+            if (d.Length < 12) throw new Exception(L.T("Gói DNS quá ngắn"));
             var res = new DnsAnswer();
             res.Rcode = d[3] & 0x0F;
             int qd = (d[4] << 8) | d[5];
@@ -187,12 +188,12 @@ namespace ClearTunnel
             for (int i = 0; i < an; i++)
             {
                 p = SkipName(d, p);
-                if (p + 10 > d.Length) throw new Exception("Bản ghi DNS bị cắt");
+                if (p + 10 > d.Length) throw new Exception(L.T("Bản ghi DNS bị cắt"));
                 int type = (d[p] << 8) | d[p + 1];
                 long ttl = ((long)d[p + 4] << 24) | ((long)d[p + 5] << 16) | ((long)d[p + 6] << 8) | d[p + 7];
                 int rdlen = (d[p + 8] << 8) | d[p + 9];
                 p += 10;
-                if (p + rdlen > d.Length) throw new Exception("Dữ liệu DNS bị cắt");
+                if (p + rdlen > d.Length) throw new Exception(L.T("Dữ liệu DNS bị cắt"));
                 if (type == qtype && ((type == 1 && rdlen == 4) || (type == 28 && rdlen == 16)))
                 {
                     var raw = new byte[rdlen];
@@ -210,14 +211,14 @@ namespace ClearTunnel
         {
             for (int guard = 0; guard < 128; guard++)
             {
-                if (p >= d.Length) throw new Exception("Tên DNS chưa kết thúc");
+                if (p >= d.Length) throw new Exception(L.T("Tên DNS chưa kết thúc"));
                 int len = d[p];
                 if (len == 0) return p + 1;
-                if ((len & 0xC0) == 0xC0) { if (p + 1 >= d.Length) throw new Exception("Con trỏ tên DNS bị cắt"); return p + 2; }
-                if ((len & 0xC0) != 0) throw new Exception("Nhãn DNS không hợp lệ");
+                if ((len & 0xC0) == 0xC0) { if (p + 1 >= d.Length) throw new Exception(L.T("Con trỏ tên DNS bị cắt")); return p + 2; }
+                if ((len & 0xC0) != 0) throw new Exception(L.T("Nhãn DNS không hợp lệ"));
                 p += 1 + len;
             }
-            throw new Exception("Chuỗi nhãn DNS quá dài");
+            throw new Exception(L.T("Chuỗi nhãn DNS quá dài"));
         }
     }
 }

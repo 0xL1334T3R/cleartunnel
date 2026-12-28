@@ -175,7 +175,7 @@ namespace ClearTunnel
                         _pos = idx;
                         return head;
                     }
-                    if (_len - _pos >= maxLen) throw new InvalidDataException("Header quá lớn");
+                    if (_len - _pos >= maxLen) throw new InvalidDataException(L.T("Header quá lớn"));
                     scanned = Math.Max(0, (_len - _pos) - 3);
                     int n = await FillAsync().ConfigureAwait(false);
                     if (n <= 0)
@@ -252,7 +252,7 @@ namespace ClearTunnel
                         return line;
                     }
                 }
-                if (_len - _pos > 8192) throw new InvalidDataException("Dòng chunk quá dài");
+                if (_len - _pos > 8192) throw new InvalidDataException(L.T("Dòng chunk quá dài"));
                 scanned = _len - _pos;
                 if (await FillAsync().ConfigureAwait(false) <= 0) throw new EndOfStreamException();
             }
@@ -265,7 +265,7 @@ namespace ClearTunnel
             if (semi >= 0) s = s.Substring(0, semi).Trim();
             long v;
             if (s.Length == 0 || s.Length > 15 || !long.TryParse(s, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out v))
-                throw new InvalidDataException("Kích thước chunk không hợp lệ");
+                throw new InvalidDataException(L.T("Kích thước chunk không hợp lệ"));
             return v;
         }
     }

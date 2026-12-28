@@ -129,7 +129,7 @@ namespace ClearTunnel
                 File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(d), Encoding.UTF8);
                 if (File.Exists(_path)) File.Replace(tmp, _path, null); else File.Move(tmp, _path);
             }
-            catch (Exception ex) { Log.Warn("Tự động", "Không lưu được strategies.json: " + ex.Message); }
+            catch (Exception ex) { Log.Warn(L.T("Tự động"), L.T("Không lưu được strategies.json: ") + ex.Message); }
         }
 
         void Load()
@@ -147,7 +147,7 @@ namespace ClearTunnel
                         _map[kv.Key] = new Entry { Mode = mode, Expires = exp };
                 }
             }
-            catch (Exception ex) { Log.Warn("Tự động", "Không đọc được strategies.json: " + ex.Message); }
+            catch (Exception ex) { Log.Warn(L.T("Tự động"), L.T("Không đọc được strategies.json: ") + ex.Message); }
         }
 
         public void Dispose()

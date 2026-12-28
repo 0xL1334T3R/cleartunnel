@@ -24,11 +24,11 @@ namespace ClearTunnel
             var urls = new List<string>(DohPresets.Urls);
             var names = new List<string>(DohPresets.Names);
             names.RemoveAt(names.Count - 1);                         // bỏ mục "Tuỳ chỉnh"
-            if (DohPresets.IndexOf(cfg.DohUrl) >= DohPresets.Urls.Length) { urls.Add(cfg.DohUrl); names.Add("Tuỳ chỉnh"); }
+            if (DohPresets.IndexOf(cfg.DohUrl) >= DohPresets.Urls.Length) { urls.Add(cfg.DohUrl); names.Add(L.T("Tuỳ chỉnh")); }
 
             for (int i = 0; i < urls.Count; i++)
             {
-                if (progress != null) progress("Đang đo: " + names[i] + "...");
+                if (progress != null) progress(L.T("Đang đo: ") + names[i] + "...");
                 rows.Add(await MeasureAsync(cfg, names[i], urls[i]).ConfigureAwait(false));
             }
             return rows;

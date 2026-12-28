@@ -269,7 +269,7 @@ namespace ClearTunnel
             Gfx.FillRound(g, new RectangleF(2, 4, 34, 34), 9, Theme.Accent, null);
             Gfx.Text(g, "", Gfx.IconBig, Color.FromArgb(4, 32, 29), new RectangleF(2, 4, 34, 34), StringAlignment.Center, StringAlignment.Center);
             Gfx.Text(g, "ClearTunnel", Gfx.Semi, Theme.Text, new RectangleF(46, 2, Width - 50, 22), StringAlignment.Near, StringAlignment.Center);
-            Gfx.Text(g, "Chống DPI • 2.2", Gfx.Small, Theme.Muted, new RectangleF(46, 22, Width - 50, 18), StringAlignment.Near, StringAlignment.Center);
+            Gfx.Text(g, L.T("Chống DPI • 2.2"), Gfx.Small, Theme.Muted, new RectangleF(46, 22, Width - 50, 18), StringAlignment.Near, StringAlignment.Center);
         }
     }
 
@@ -284,7 +284,7 @@ namespace ClearTunnel
             Color c = On ? Theme.Accent : Theme.Muted;
             using (var b = new SolidBrush(c)) g.FillEllipse(b, 18, 21, 10, 10);
             if (On) using (var p = new Pen(Color.FromArgb(70, c), 3)) g.DrawEllipse(p, 15, 18, 16, 16);
-            Gfx.Text(g, On ? "Đang bảo vệ" : "Đã tắt", Gfx.Semi, Theme.Text, new RectangleF(38, 14, Width - 50, 24), StringAlignment.Near, StringAlignment.Center);
+            Gfx.Text(g, On ? L.T("Đang bảo vệ") : L.T("Đã tắt"), Gfx.Semi, Theme.Text, new RectangleF(38, 14, Width - 50, 24), StringAlignment.Near, StringAlignment.Center);
             Gfx.Text(g, Detail, Gfx.Small, Theme.Muted, new RectangleF(18, 42, Width - 30, 18), StringAlignment.Near, StringAlignment.Center);
         }
     }
@@ -315,7 +315,7 @@ namespace ClearTunnel
                     int y = top + i * rowH;
                     if (i > 0) g.DrawLine(line, 18, y, Width - 18, y);
                     bool direct = Items[i].Value == 4;
-                    string label = direct ? "Đi thẳng" : Config.ModeShortName(Items[i].Value);
+                    string label = direct ? L.T("Đi thẳng") : Config.ModeShortName(Items[i].Value);
                     var f = Theme.Body;
                     int cw = TextRenderer.MeasureText(label, Gfx.Small).Width + 18;
                     var chip = new RectangleF(Width - 18 - cw, y + 6, cw, 22);
@@ -325,7 +325,7 @@ namespace ClearTunnel
                 }
             }
             if (rows < Items.Count)
-                Gfx.Text(g, "+" + (Items.Count - rows) + " trang nữa", Gfx.Small, Theme.Muted, new RectangleF(18, top + rows * rowH, Width - 36, 18), StringAlignment.Near, StringAlignment.Center);
+                Gfx.Text(g, "+" + (Items.Count - rows) + L.T(" trang nữa"), Gfx.Small, Theme.Muted, new RectangleF(18, top + rows * rowH, Width - 36, 18), StringAlignment.Near, StringAlignment.Center);
         }
     }
 
@@ -339,8 +339,8 @@ namespace ClearTunnel
 
         public AreaChart()
         {
-            Title = "Lưu lượng";
-            Range.Items = new[] { "30 giây", "2 phút", "5 phút" };
+            Title = L.T("Lưu lượng");
+            Range.Items = new[] { L.T("30 giây"), L.T("2 phút"), L.T("5 phút") };
             Range.Height = 30;
             Range.SelectedChanged += delegate
             {
@@ -410,9 +410,9 @@ namespace ClearTunnel
             DrawSeries(g, plot, down, max, Theme.Accent, 120);
 
             // nhãn thời gian
-            string[] marks = Samples == 60 ? new[] { "30 giây trước", "20", "10", "Bây giờ" }
-                           : Samples == 240 ? new[] { "2 phút trước", "1 phút 20", "40 giây", "Bây giờ" }
-                           : new[] { "5 phút trước", "3 phút 20", "1 phút 40", "Bây giờ" };
+            string[] marks = Samples == 60 ? new[] { L.T("30 giây trước"), "20", "10", L.T("Bây giờ") }
+                           : Samples == 240 ? new[] { L.T("2 phút trước"), L.T("1 phút 20"), L.T("40 giây"), L.T("Bây giờ") }
+                           : new[] { L.T("5 phút trước"), L.T("3 phút 20"), L.T("1 phút 40"), L.T("Bây giờ") };
             for (int i = 0; i < 4; i++)
             {
                 float x = plot.Left + plot.Width * i / 3f;

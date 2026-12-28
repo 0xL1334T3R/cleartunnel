@@ -28,8 +28,12 @@ namespace ClearTunnel
         [STAThread]
         static int Main(string[] args)
         {
+            string langArg = Arg(args, "--lang");
+            if (langArg != null) L.Set(langArg);
             bool headless = Has(args, "--headless");
             if (Has(args, "--reset-proxy")) { SystemProxy.ForceOff(); return 0; }
+            string watched = Arg(args, "--watchdog");
+            if (watched != null) return Watchdog.Run(watched, Has(args, "--dry-run"));
             if (Has(args, "--probe")) return RunProbeCli();
             if (Has(args, "--dns-bench")) return RunDnsBenchCli();
 
@@ -40,7 +44,7 @@ namespace ClearTunnel
                 bool isolated = headless && Has(args, "--no-sys-proxy");
                 if (!created && !isolated)
                 {
-                    if (!headless) MessageBox.Show("ClearTunnel đang chạy rồi. Xem biểu tượng ở khay hệ thống.", "ClearTunnel", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    if (!headless) MessageBox.Show(L.T("ClearTunnel đang chạy rồi. Xem biểu tượng ở khay hệ thống."), "ClearTunnel", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return 1;
                 }
 
@@ -84,7 +88,7 @@ namespace ClearTunnel
             Console.WriteLine();
             var best = DohBench.Best(rows);
             foreach (var r in rows)
-                Console.WriteLine(r.Name.PadRight(24) + (r.Ok + "/" + r.Total).PadRight(8) + (r.Ok > 0 ? r.MedianMs + " ms (lần đầu " + r.FirstMs + " ms)" : "-") + (r == best ? "   <- nhanh nhất" : ""));
+                Console.WriteLine(r.Name.PadRight(24) + (r.Ok + "/" + r.Total).PadRight(8) + (r.Ok > 0 ? r.MedianMs + L.T(" ms (lần đầu ") + r.FirstMs + " ms)" : "-") + (r == best ? L.T("   <- nhanh nhất") : ""));
             return 0;
         }
 
@@ -96,8 +100,8 @@ namespace ClearTunnel
             var exit = new ManualResetEvent(false);
             Console.CancelKeyPress += (s, e) => { e.Cancel = true; exit.Set(); };
             try { _service.Start(); }
-            catch (Exception ex) { Console.WriteLine("Không khởi động được: " + ex.Message); return 2; }
-            Console.WriteLine("ClearTunnel đang chạy ở chế độ nền. Nhấn Ctrl+C để dừng.");
+            catch (Exception ex) { Console.WriteLine(L.T("Không khởi động được: ") + ex.Message); return 2; }
+            Console.WriteLine(L.T("ClearTunnel đang chạy ở chế độ nền. Nhấn Ctrl+C để dừng."));
             exit.WaitOne();
             SafeStop();
             return 0;

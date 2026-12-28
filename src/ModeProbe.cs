@@ -30,7 +30,7 @@ namespace ClearTunnel
             var rows = new List<ProbeRow>();
             foreach (int m in Modes)
             {
-                if (progress != null) progress("Đang dò: " + Config.ModeShortName(m) + "...");
+                if (progress != null) progress(L.T("Đang dò: ") + Config.ModeShortName(m) + "...");
                 rows.Add(await RunMode(baseCfg, m, hosts).ConfigureAwait(false));
             }
             return rows;

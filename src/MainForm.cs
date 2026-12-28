@@ -60,6 +60,9 @@ namespace ClearTunnel
         Label _status, _sub, _saved, _probeLabel, _modeDesc, _hint;
         ComboBox _mode, _doh, _logFilter;
         NumericUpDown _chunk, _delay, _port, _timeout;
+        ComboBox _lang;
+        string _langOld;
+        public Action RestartRequested;
         CheckBox _autoDoh, _httpDesync, _mixCase, _enableDoh, _fallback, _ipv6, _autoProxy, _autostart, _startMin, _tray, _lan, _blockPrivate, _verbose;
         TextBox _dohUrl, _user, _pass, _bypass, _logBox;
         Timer _timer;
@@ -69,13 +72,13 @@ namespace ClearTunnel
 
         static readonly string[] ModeNames =
         {
-            "Tách SNI (TCP)",
-            "Chia bản ghi TLS (cố định)",
-            "Chia nhỏ nhiều mảnh (kiểu GreenTunnel)",
-            "Tách byte đầu (nhẹ nhất)",
-            "Tắt — chỉ dùng DNS mã hoá",
-            "Tự động — tự dò theo từng trang (khuyên dùng)",
-            "Phân mảnh sâu — nhiều bản ghi TLS nhỏ, cắt đôi SNI"
+            L.T("Tách SNI (TCP)"),
+            L.T("Chia bản ghi TLS (cố định)"),
+            L.T("Chia nhỏ nhiều mảnh (kiểu GreenTunnel)"),
+            L.T("Tách byte đầu (nhẹ nhất)"),
+            L.T("Tắt — chỉ dùng DNS mã hoá"),
+            L.T("Tự động — tự dò theo từng trang (khuyên dùng)"),
+            L.T("Phân mảnh sâu — nhiều bản ghi TLS nhỏ, cắt đôi SNI")
         };
 
         public MainForm(TunnelService svc, bool startHidden)
@@ -106,25 +109,25 @@ namespace ClearTunnel
         // ---------------- Bố cục ----------------
 
         static readonly int[] ModeOrder = { 5, 1, 0, 2, 6, 3, 4 };
-        static readonly string[] ModeChips = { "Tự động", "Chia bản ghi TLS", "Tách SNI", "Chia nhỏ", "Phân mảnh sâu", "Tách byte đầu", "Tắt" };
+        static readonly string[] ModeChips = { L.T("Tự động"), L.T("Chia bản ghi TLS"), L.T("Tách SNI"), L.T("Chia nhỏ"), L.T("Phân mảnh sâu"), L.T("Tách byte đầu"), L.T("Tắt") };
         static readonly string[] ModeDesc =
         {
-            "Tách SNI: cắt gói TCP trước và giữa tên miền (SNI).",
-            "Tách ClientHello thành 2 bản ghi TLS: mạnh, hợp với Steam.",
-            "Chia phần đầu thành nhiều mảnh nhỏ (kiểu GreenTunnel).",
-            "Gửi 1 byte trước, phần còn lại sau: nhẹ nhất.",
-            "Không tách gói, chỉ dùng DNS mã hoá.",
-            "Tự thử từng cách cho mỗi trang và nhớ lại cách chạy được.",
-            "Nhiều bản ghi TLS nhỏ, SNI bị cắt đôi: hợp khi nhà mạng ghép được 2 mảnh."
+            L.T("Tách SNI: cắt gói TCP trước và giữa tên miền (SNI)."),
+            L.T("Tách ClientHello thành 2 bản ghi TLS: mạnh, hợp với Steam."),
+            L.T("Chia phần đầu thành nhiều mảnh nhỏ (kiểu GreenTunnel)."),
+            L.T("Gửi 1 byte trước, phần còn lại sau: nhẹ nhất."),
+            L.T("Không tách gói, chỉ dùng DNS mã hoá."),
+            L.T("Tự thử từng cách cho mỗi trang và nhớ lại cách chạy được."),
+            L.T("Nhiều bản ghi TLS nhỏ, SNI bị cắt đôi: hợp khi nhà mạng ghép được 2 mảnh.")
         };
 
         void BuildLayout()
         {
             _side = new Panel { Dock = DockStyle.Left, Width = 224, BackColor = Theme.Side };
             _logo = new Logo { Location = new Point(16, 20), Size = new Size(192, 44) };
-            _navDash = Nav("\uE80F", "Tổng quan", 84);
-            _navSet = Nav("\uE713", "Cài đặt", 128);
-            _navLog = Nav("\uE8A5", "Nhật ký", 172);
+            _navDash = Nav("\uE80F", L.T("Tổng quan"), 84);
+            _navSet = Nav("\uE713", L.T("Cài đặt"), 128);
+            _navLog = Nav("\uE8A5", L.T("Nhật ký"), 172);
             _statusCard = new StatusCard();
             _toggle = new RBtn();
             _toggle.Click += (s, e) => Toggle();
@@ -168,17 +171,17 @@ namespace ClearTunnel
             _status = new Label { Font = new Font("Segoe UI Semibold", 20f), AutoSize = true, BackColor = Theme.Bg };
             _sub = new Label { ForeColor = Theme.Muted, AutoSize = true, BackColor = Theme.Bg };
 
-            _c1 = new StatCard { Title = "Kết nối đang mở", Glyph = "\uE774" };
-            _c2 = new StatCard { Title = "Tải xuống", Glyph = "\uE896" };
-            _c3 = new StatCard { Title = "Tải lên", Glyph = "\uE898" };
-            _c4 = new StatCard { Title = "Gói đã tách (DPI)", Glyph = "\uE72C" };
+            _c1 = new StatCard { Title = L.T("Kết nối đang mở"), Glyph = "\uE774" };
+            _c2 = new StatCard { Title = L.T("Tải xuống"), Glyph = "\uE896" };
+            _c3 = new StatCard { Title = L.T("Tải lên"), Glyph = "\uE898" };
+            _c4 = new StatCard { Title = L.T("Gói đã tách (DPI)"), Glyph = "\uE72C" };
             _chart = new AreaChart();
-            _sites = new SitesList { Title = "Trang đã học" };
+            _sites = new SitesList { Title = L.T("Trang đã học") };
 
-            var probe = Secondary("Dò chế độ tốt nhất", 0, 0, 100);
+            var probe = Secondary(L.T("Dò chế độ tốt nhất"), 0, 0, 100);
             probe.Click += (s, e) => RunProbe(probe);
-            var forget = Secondary("Xoá bộ nhớ", 0, 0, 100);
-            forget.Click += (s, e) => { _svc.Strategies.Clear(); Log.Info("Tự động", "Đã xoá bộ nhớ chế độ theo từng trang."); RefreshState(); };
+            var forget = Secondary(L.T("Xoá bộ nhớ"), 0, 0, 100);
+            forget.Click += (s, e) => { _svc.Strategies.Clear(); Log.Info(L.T("Tự động"), L.T("Đã xoá bộ nhớ chế độ theo từng trang.")); RefreshState(); };
             _sites.Controls.Add(probe); _sites.Controls.Add(forget);
             _sites.Layout += (s, e) =>
             {
@@ -188,7 +191,7 @@ namespace ClearTunnel
             };
             _probeLabel = new Label { ForeColor = Theme.Muted, AutoSize = true, BackColor = Theme.Bg };
 
-            _modeCard = new Card { Title = "Chế độ vượt DPI" };
+            _modeCard = new Card { Title = L.T("Chế độ vượt DPI") };
             _modeBar = new SegBar { Items = ModeChips };
             _modeBar.SelectedChanged += (s, e) =>
             {
@@ -203,29 +206,29 @@ namespace ClearTunnel
                 _modeDesc.SetBounds(220, 12, _modeCard.Width - 220 - 18, 24);
             };
 
-            _test = Secondary("Thử DNS mã hoá", 0, 0, 150);
+            _test = Secondary(L.T("Thử DNS mã hoá"), 0, 0, 150);
             _test.Click += async (s, e) =>
             {
-                _test.Enabled = false; _test.Text = "Đang thử...";
+                _test.Enabled = false; _test.Text = L.T("Đang thử...");
                 try
                 {
                     using (var r = new DnsResolver(_svc.Config))
                     {
                         string msg = await r.TestAsync();
-                        Log.Info("DNS", "DoH hoạt động: " + msg);
-                        MessageBox.Show(this, "DNS mã hoá hoạt động tốt!\n" + msg, "ClearTunnel", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        Log.Info("DNS", L.T("DoH hoạt động: ") + msg);
+                        MessageBox.Show(this, L.T("DNS mã hoá hoạt động tốt!\n") + msg, "ClearTunnel", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                 }
                 catch (Exception ex)
                 {
-                    Log.Error("DNS", "Thử DoH lỗi: " + ex.Message);
-                    MessageBox.Show(this, "DNS mã hoá lỗi:\n" + ex.Message, "ClearTunnel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Log.Error("DNS", L.T("Thử DoH lỗi: ") + ex.Message);
+                    MessageBox.Show(this, L.T("DNS mã hoá lỗi:\n") + ex.Message, "ClearTunnel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
-                finally { _test.Enabled = true; _test.Text = "Thử DNS mã hoá"; }
+                finally { _test.Enabled = true; _test.Text = L.T("Thử DNS mã hoá"); }
             };
-            _clear = Secondary("Xoá cache DNS", 0, 0, 140);
+            _clear = Secondary(L.T("Xoá cache DNS"), 0, 0, 140);
             _clear.Click += (s, e) => _svc.ClearDns();
-            _reset = Secondary("Tắt hẳn proxy Windows", 0, 0, 190);
+            _reset = Secondary(L.T("Tắt hẳn proxy Windows"), 0, 0, 190);
             _reset.Click += (s, e) =>
             {
                 if (_svc.Running) _svc.Stop();
@@ -234,7 +237,7 @@ namespace ClearTunnel
             };
             _hint = new Label
             {
-                Text = "Mẹo: chế độ \"Tự động\" tự thử và nhớ cách vào từng trang. Trang vẫn bị chặn thì bấm \"Dò chế độ tốt nhất\". Trang ngân hàng hay lỗi thì thêm vào \"Bỏ qua tên miền\" trong Cài đặt.",
+                Text = L.T("Mẹo: chế độ \"Tự động\" tự thử và nhớ cách vào từng trang. Trang vẫn bị chặn thì bấm \"Dò chế độ tốt nhất\". Trang ngân hàng hay lỗi thì thêm vào \"Bỏ qua tên miền\" trong Cài đặt."),
                 ForeColor = Theme.Muted, BackColor = Theme.Bg
             };
 
@@ -279,50 +282,53 @@ namespace ClearTunnel
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-            Section(t, "Vượt DPI");
-            _mode = Combo(ModeNames); Row(t, "Chế độ", _mode);
-            _chunk = Num(1, 512); Row(t, "Kích thước mảnh (byte)", _chunk);
-            _delay = Num(0, 500); Row(t, "Độ trễ giữa các mảnh (ms)", _delay);
-            _httpDesync = Check("Tách gói HTTP thường ở header Host"); Row(t, "", _httpDesync);
-            _mixCase = Check("Đảo chữ hoa/thường của \"Host\""); Row(t, "", _mixCase);
+            Section(t, L.T("Ngôn ngữ"));
+            _lang = Combo(new[] { L.T("Tự động (theo Windows)"), "Tiếng Việt", "English" }); Row(t, L.T("Ngôn ngữ giao diện"), _lang);
 
-            Section(t, "DNS mã hoá (DoH)");
-            _enableDoh = Check("Bật DNS-over-HTTPS"); Row(t, "", _enableDoh);
-            _doh = Combo(DohPresets.Names); Row(t, "Nhà cung cấp", _doh);
-            _dohUrl = Box(); Row(t, "URL tuỳ chỉnh", _dohUrl);
+            Section(t, L.T("Vượt DPI"));
+            _mode = Combo(ModeNames); Row(t, L.T("Chế độ"), _mode);
+            _chunk = Num(1, 512); Row(t, L.T("Kích thước mảnh (byte)"), _chunk);
+            _delay = Num(0, 500); Row(t, L.T("Độ trễ giữa các mảnh (ms)"), _delay);
+            _httpDesync = Check(L.T("Tách gói HTTP thường ở header Host")); Row(t, "", _httpDesync);
+            _mixCase = Check(L.T("Đảo chữ hoa/thường của \"Host\"")); Row(t, "", _mixCase);
+
+            Section(t, L.T("DNS mã hoá (DoH)"));
+            _enableDoh = Check(L.T("Bật DNS-over-HTTPS")); Row(t, "", _enableDoh);
+            _doh = Combo(DohPresets.Names); Row(t, L.T("Nhà cung cấp"), _doh);
+            _dohUrl = Box(); Row(t, L.T("URL tuỳ chỉnh"), _dohUrl);
             _doh.SelectedIndexChanged += (s, e) =>
             {
                 bool custom = _doh.SelectedIndex >= DohPresets.Urls.Length;
                 _dohUrl.Enabled = custom;
                 if (!custom) _dohUrl.Text = DohPresets.Urls[_doh.SelectedIndex];
             };
-            var bench = Secondary("Đo tốc độ DoH", 0, 0, 160);
+            var bench = Secondary(L.T("Đo tốc độ DoH"), 0, 0, 160);
             bench.Click += (s, e) => RunDohBench(bench);
             Row(t, "", bench);
-            _autoDoh = Check("Tự chọn máy chủ DoH nhanh nhất mỗi lần mở app"); Row(t, "", _autoDoh);
-            _fallback = Check("Dùng DNS hệ thống nếu DoH lỗi"); Row(t, "", _fallback);
-            _ipv6 = Check("Dùng IPv6 (AAAA)"); Row(t, "", _ipv6);
+            _autoDoh = Check(L.T("Tự chọn máy chủ DoH nhanh nhất mỗi lần mở app")); Row(t, "", _autoDoh);
+            _fallback = Check(L.T("Dùng DNS hệ thống nếu DoH lỗi")); Row(t, "", _fallback);
+            _ipv6 = Check(L.T("Dùng IPv6 (AAAA)")); Row(t, "", _ipv6);
 
-            Section(t, "Kết nối & Windows");
-            _port = Num(1, 65535); Row(t, "Cổng proxy", _port);
-            _timeout = Num(1000, 60000); _timeout.Increment = 500; Row(t, "Thời gian chờ kết nối (ms)", _timeout);
-            _autoProxy = Check("Tự đặt proxy Windows khi bật"); Row(t, "", _autoProxy);
-            _autostart = Check("Khởi động cùng Windows"); Row(t, "", _autostart);
-            _startMin = Check("Khởi động ẩn xuống khay"); Row(t, "", _startMin);
-            _tray = Check("Bấm X thì thu nhỏ xuống khay"); Row(t, "", _tray);
+            Section(t, L.T("Kết nối & Windows"));
+            _port = Num(1, 65535); Row(t, L.T("Cổng proxy"), _port);
+            _timeout = Num(1000, 60000); _timeout.Increment = 500; Row(t, L.T("Thời gian chờ kết nối (ms)"), _timeout);
+            _autoProxy = Check(L.T("Tự đặt proxy Windows khi bật")); Row(t, "", _autoProxy);
+            _autostart = Check(L.T("Khởi động cùng Windows")); Row(t, "", _autostart);
+            _startMin = Check(L.T("Khởi động ẩn xuống khay")); Row(t, "", _startMin);
+            _tray = Check(L.T("Bấm X thì thu nhỏ xuống khay")); Row(t, "", _tray);
 
-            Section(t, "Bảo mật");
-            _lan = Check("Cho thiết bị khác trong mạng LAN dùng (bắt buộc mật khẩu)"); Row(t, "", _lan);
-            _user = Box(); Row(t, "Tên đăng nhập proxy", _user);
-            _pass = Box(); _pass.UseSystemPasswordChar = true; Row(t, "Mật khẩu proxy", _pass);
-            _blockPrivate = Check("Chặn truy cập mạng nội bộ qua proxy (khi bật LAN)"); Row(t, "", _blockPrivate);
+            Section(t, L.T("Bảo mật"));
+            _lan = Check(L.T("Cho thiết bị khác trong mạng LAN dùng (bắt buộc mật khẩu)")); Row(t, "", _lan);
+            _user = Box(); Row(t, L.T("Tên đăng nhập proxy"), _user);
+            _pass = Box(); _pass.UseSystemPasswordChar = true; Row(t, L.T("Mật khẩu proxy"), _pass);
+            _blockPrivate = Check(L.T("Chặn truy cập mạng nội bộ qua proxy (khi bật LAN)")); Row(t, "", _blockPrivate);
             _lan.CheckedChanged += (s, e) => { _user.Enabled = _pass.Enabled = _blockPrivate.Enabled = _lan.Checked; };
 
-            Section(t, "Bỏ qua tên miền (không tách gói)");
+            Section(t, L.T("Bỏ qua tên miền (không tách gói)"));
             _bypass = Box(); _bypass.Multiline = true; _bypass.Height = 60; _bypass.ScrollBars = ScrollBars.Vertical;
-            Row(t, "Mỗi dòng một tên, ví dụ *.vietcombank.com.vn", _bypass);
+            Row(t, L.T("Mỗi dòng một tên, ví dụ *.vietcombank.com.vn"), _bypass);
 
-            var save = new RBtn { Text = "Lưu & áp dụng", Size = new Size(160, 36), Kind = RBtn.Kinds.Accent, Margin = new Padding(0, 16, 0, 0) };
+            var save = new RBtn { Text = L.T("Lưu & áp dụng"), Size = new Size(160, 36), Kind = RBtn.Kinds.Accent, Margin = new Padding(0, 16, 0, 0) };
             save.Click += (s, e) => SaveFromUi();
             _saved = new Label { AutoSize = true, ForeColor = Theme.Accent, Margin = new Padding(0, 26, 0, 0) };
             t.Controls.Add(save); t.Controls.Add(_saved);
@@ -335,15 +341,15 @@ namespace ClearTunnel
         {
             var p = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 12, 20, 20) };
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, WrapContents = false };
-            _logFilter = Combo(new[] { "Tất cả", "Thông tin trở lên", "Cảnh báo & lỗi" });
+            _logFilter = Combo(new[] { L.T("Tất cả"), L.T("Thông tin trở lên"), L.T("Cảnh báo & lỗi") });
             _logFilter.Width = 170; _logFilter.SelectedIndex = 1;
             _logFilter.SelectedIndexChanged += (s, e) => RebuildLogs();
-            _verbose = Check("Ghi chi tiết (debug)");
+            _verbose = Check(L.T("Ghi chi tiết (debug)"));
             _verbose.Checked = Log.Verbose;
             _verbose.CheckedChanged += (s, e) => { Log.Verbose = _verbose.Checked; if (_verbose.Checked) _logFilter.SelectedIndex = 0; };
-            var copy = Secondary("Sao chép", 0, 0, 100);
+            var copy = Secondary(L.T("Sao chép"), 0, 0, 100);
             copy.Click += (s, e) => { if (_logBox.TextLength > 0) Clipboard.SetText(_logBox.Text); };
-            var clr = Secondary("Xoá", 0, 0, 80);
+            var clr = Secondary(L.T("Xoá"), 0, 0, 80);
             clr.Click += (s, e) => _logBox.Clear();
             bar.Controls.AddRange(new Control[] { _logFilter, _verbose, copy, clr });
             _logBox = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Theme.Card, ForeColor = Theme.Text, Font = Theme.Mono, BorderStyle = BorderStyle.None, WordWrap = false };
@@ -394,6 +400,7 @@ namespace ClearTunnel
         {
             _loading = true;
             var c = _svc.Config;
+            _langOld = c.Language; _lang.SelectedIndex = c.Language == "vi" ? 1 : c.Language == "en" ? 2 : 0;
             _mode.SelectedIndex = (int)c.GetMode();
             _modeBar.Selected = Array.IndexOf(ModeOrder, (int)c.GetMode());
             _modeDesc.Text = ModeDesc[Math.Max(0, Math.Min(6, (int)c.GetMode()))];
@@ -417,6 +424,7 @@ namespace ClearTunnel
         {
             var c = _svc.Config.Clone();
             c.Mode = _mode.SelectedIndex; c.ChunkSize = (int)_chunk.Value; c.SplitDelayMs = (int)_delay.Value;
+            c.Language = _lang.SelectedIndex == 1 ? "vi" : _lang.SelectedIndex == 2 ? "en" : "auto";
             c.HttpDesync = _httpDesync.Checked; c.MixHostCase = _mixCase.Checked;
             c.EnableDoh = _enableDoh.Checked; c.AutoPickDoh = _autoDoh.Checked; c.DohUrl = _dohUrl.Text.Trim();
             c.FallbackSystemDns = _fallback.Checked; c.EnableIpv6 = _ipv6.Checked;
@@ -427,9 +435,9 @@ namespace ClearTunnel
             c.BlockPrivateTargets = _blockPrivate.Checked;
             c.BypassDomains = string.Join(";", _bypass.Text.Split(new[] { '\r', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries));
 
-            if (!c.DohUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) { Warn("URL DoH phải bắt đầu bằng https://"); return; }
+            if (!c.DohUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) { Warn(L.T("URL DoH phải bắt đầu bằng https://")); return; }
             if (c.AllowLan && (c.ProxyUser.Length == 0 || _pass.Text.Length < 8))
-            { Warn("Chế độ LAN cần tên đăng nhập và mật khẩu từ 8 ký tự trở lên để tránh người lạ dùng ké."); return; }
+            { Warn(L.T("Chế độ LAN cần tên đăng nhập và mật khẩu từ 8 ký tự trở lên để tránh người lạ dùng ké.")); return; }
             Save(c);
         }
 
@@ -438,14 +446,21 @@ namespace ClearTunnel
             try
             {
                 c.Save();
-                try { AutoStart.Set(c.StartWithWindows); } catch (Exception ex) { Log.Warn("Hệ thống", "Không đặt được khởi động cùng Windows: " + ex.Message); }
+                try { AutoStart.Set(c.StartWithWindows); } catch (Exception ex) { Log.Warn(L.T("Hệ thống"), L.T("Không đặt được khởi động cùng Windows: ") + ex.Message); }
                 _svc.Apply(c);
                 LoadConfig();
                 _saved.ForeColor = Theme.Accent;
-                _saved.Text = "Đã lưu & áp dụng lúc " + DateTime.Now.ToString("HH:mm:ss");
-                Log.Info("Cài đặt", "Đã lưu cài đặt.");
+                _saved.Text = L.T("Đã lưu & áp dụng lúc ") + DateTime.Now.ToString("HH:mm:ss");
+                Log.Info(L.T("Cài đặt"), L.T("Đã lưu cài đặt."));
+                if (c.Language != _langOld)
+                {
+                    _langOld = c.Language;
+                    bool en = L.Detect(c.Language);
+                    string msg = en ? "Language changed. Restart ClearTunnel now to apply it?" : "Đã đổi ngôn ngữ. Khởi động lại ClearTunnel ngay để áp dụng?";
+                    if (MessageBox.Show(this, msg, "ClearTunnel", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes && RestartRequested != null) RestartRequested();
+                }
             }
-            catch (Exception ex) { Warn("Không áp dụng được cài đặt: " + ex.Message); }
+            catch (Exception ex) { Warn(L.T("Không áp dụng được cài đặt: ") + ex.Message); }
         }
 
         void Warn(string msg)
@@ -459,8 +474,8 @@ namespace ClearTunnel
             try { if (_svc.Running) _svc.Stop(); else _svc.Start(); }
             catch (Exception ex)
             {
-                Log.Error("Proxy", "Không bật được: " + ex.Message);
-                MessageBox.Show(this, "Không bật được bảo vệ:\n" + ex.Message + "\n\nCó thể cổng " + _svc.Config.Port + " đang bị app khác dùng — đổi cổng trong Cài đặt.", "ClearTunnel", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Log.Error("Proxy", L.T("Không bật được: ") + ex.Message);
+                MessageBox.Show(this, L.T("Không bật được bảo vệ:\n") + ex.Message + L.T("\n\nCó thể cổng ") + _svc.Config.Port + L.T(" đang bị app khác dùng — đổi cổng trong Cài đặt."), "ClearTunnel", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             RefreshState();
         }
@@ -469,21 +484,21 @@ namespace ClearTunnel
         {
             bool on = _svc.Running;
             var c = _svc.Config;
-            _status.Text = on ? "Đang bảo vệ" : "Đã tắt bảo vệ";
+            _status.Text = on ? L.T("Đang bảo vệ") : L.T("Đã tắt bảo vệ");
             _status.ForeColor = on ? Theme.Accent : Theme.Muted;
-            _toggle.Text = on ? "Tắt bảo vệ" : "Bật bảo vệ";
+            _toggle.Text = on ? L.T("Tắt bảo vệ") : L.T("Bật bảo vệ");
             _toggle.Kind = on ? RBtn.Kinds.Danger : RBtn.Kinds.Accent;
             _toggle.Invalidate();
             _sub.Text = string.Format("Proxy {0}:{1}   •   DNS: {2}   •   Proxy Windows: {3}{4}",
                 c.ListenAddress == "0.0.0.0" ? "LAN" : "127.0.0.1", c.Port,
-                c.EnableDoh ? DohPresets.Names[Math.Min(DohPresets.IndexOf(c.DohUrl), DohPresets.Names.Length - 1)] : "hệ thống",
-                SystemProxy.Describe(), c.AllowLan ? "   •   ⚠ Mở cho LAN" : "");
+                c.EnableDoh ? DohPresets.Names[Math.Min(DohPresets.IndexOf(c.DohUrl), DohPresets.Names.Length - 1)] : L.T("hệ thống"),
+                SystemProxy.Describe(), c.AllowLan ? L.T("   •   ⚠ Mở cho LAN") : "");
             _statusCard.On = on;
             _statusCard.Detail = (c.ListenAddress == "0.0.0.0" ? "LAN" : "127.0.0.1") + ":" + c.Port;
             _statusCard.Invalidate();
             _sites.Empty = c.GetMode() == DesyncMode.Auto
-                ? "Chưa học trang nào.\nMở thử một trang bị chặn, app sẽ tự nhớ cách vào."
-                : "Đang dùng chế độ cố định.\nChọn \"Tự động\" để app học theo từng trang.";
+                ? L.T("Chưa học trang nào.\nMở thử một trang bị chặn, app sẽ tự nhớ cách vào.")
+                : L.T("Đang dùng chế độ cố định.\nChọn \"Tự động\" để app học theo từng trang.");
             _sites.Items = c.GetMode() == DesyncMode.Auto ? _svc.Strategies.Snapshot() : new List<KeyValuePair<string, int>>();
             _sites.Invalidate();
             LayoutDash();
@@ -497,10 +512,10 @@ namespace ClearTunnel
             if (_lastTick != 0) _chart.Add(Math.Max(0, down - _lastDown) * 1000f / dt, Math.Max(0, up - _lastUp) * 1000f / dt);
             _lastTick = now; _lastDown = down; _lastUp = up;
             if (!Visible) return;
-            _c1.Set(Stats.Active.ToString(), "Tổng " + Stats.Total.ToString("N0") + " kết nối");
-            _c2.Set(Stats.FormatBytes(down), "Đang tải " + Stats.FormatBytes((long)_chart.LastDown) + "/s");
-            _c3.Set(Stats.FormatBytes(up), "Đang gửi " + Stats.FormatBytes((long)_chart.LastUp) + "/s");
-            _c4.Set(Stats.Desynced.ToString("N0"), "DNS " + Stats.DnsQueries + " truy vấn, " + Stats.DnsCacheHits + " từ cache");
+            _c1.Set(Stats.Active.ToString(), L.T("Tổng ") + Stats.Total.ToString("N0") + L.T(" kết nối"));
+            _c2.Set(Stats.FormatBytes(down), L.T("Đang tải ") + Stats.FormatBytes((long)_chart.LastDown) + "/s");
+            _c3.Set(Stats.FormatBytes(up), L.T("Đang gửi ") + Stats.FormatBytes((long)_chart.LastUp) + "/s");
+            _c4.Set(Stats.Desynced.ToString("N0"), "DNS " + Stats.DnsQueries + L.T(" truy vấn, ") + Stats.DnsCacheHits + L.T(" từ cache"));
             if (_dash.Visible)
             {
                 var snap = _svc.Config.GetMode() == DesyncMode.Auto ? _svc.Strategies.Snapshot() : new List<KeyValuePair<string, int>>();
@@ -539,25 +554,25 @@ namespace ClearTunnel
             btn.Enabled = false;
             try
             {
-                _probeLabel.Text = "Đang dò, mất khoảng 10–60 giây...";
+                _probeLabel.Text = L.T("Đang dò, mất khoảng 10–60 giây...");
                 var rows = await ModeProbe.RunAsync(_svc.Config, ModeProbe.DefaultHosts,
                     msg => { if (IsHandleCreated) BeginInvoke(new Action(() => _probeLabel.Text = msg)); });
                 _probeLabel.Text = "";
                 ShowProbeResult(rows);
             }
-            catch (Exception ex) { _probeLabel.Text = ""; Warn("Dò chế độ lỗi: " + ex.Message); }
+            catch (Exception ex) { _probeLabel.Text = ""; Warn(L.T("Dò chế độ lỗi: ") + ex.Message); }
             finally { btn.Enabled = true; }
         }
 
         async void RunDohBench(RBtn btn)
         {
-            btn.Enabled = false; string old = btn.Text; btn.Text = "Đang đo...";
+            btn.Enabled = false; string old = btn.Text; btn.Text = L.T("Đang đo...");
             try
             {
                 var rows = await DohBench.RunAsync(_svc.Config, msg => { if (IsHandleCreated) BeginInvoke(new Action(() => btn.Text = msg)); });
                 ShowDohResult(rows);
             }
-            catch (Exception ex) { Warn("Đo DoH lỗi: " + ex.Message); }
+            catch (Exception ex) { Warn(L.T("Đo DoH lỗi: ") + ex.Message); }
             finally { btn.Enabled = true; btn.Text = old; }
         }
 
@@ -565,23 +580,23 @@ namespace ClearTunnel
         {
             var best = DohBench.Best(rows);
             var sb = new StringBuilder();
-            sb.AppendLine("Máy chủ".PadRight(24) + "Trả lời".PadRight(10) + "Trung vị".PadRight(11) + "Lần đầu");
+            sb.AppendLine(L.T("Máy chủ").PadRight(24) + L.T("Trả lời").PadRight(10) + L.T("Trung vị").PadRight(11) + L.T("Lần đầu"));
             foreach (var r in rows)
                 sb.AppendLine(r.Name.PadRight(24) + (r.Ok + "/" + r.Total).PadRight(10) + (r.Ok > 0 ? r.MedianMs + " ms" : "-").PadRight(11) + (r.FirstMs >= 0 ? r.FirstMs + " ms" : "-"));
             sb.AppendLine();
-            sb.AppendLine("Trung vị = tốc độ khi đã có kết nối; \"Lần đầu\" gồm cả bắt tay TLS.");
-            sb.AppendLine(best == null ? "Không máy chủ DoH nào trả lời — kiểm tra mạng hoặc tường lửa." : "Đề xuất: " + best.Name);
+            sb.AppendLine(L.T("Trung vị = tốc độ khi đã có kết nối; \"Lần đầu\" gồm cả bắt tay TLS."));
+            sb.AppendLine(best == null ? L.T("Không máy chủ DoH nào trả lời — kiểm tra mạng hoặc tường lửa.") : L.T("Đề xuất: ") + best.Name);
 
             using (var f = new Form())
             {
-                f.Text = "Kết quả đo DoH"; f.StartPosition = FormStartPosition.CenterParent;
+                f.Text = L.T("Kết quả đo DoH"); f.StartPosition = FormStartPosition.CenterParent;
                 f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false;
                 f.ClientSize = new Size(560, 280); f.BackColor = Theme.Bg; f.ForeColor = Theme.Text; f.Font = Theme.Body;
                 var tb = new TextBox { Multiline = true, ReadOnly = true, Font = Theme.Mono, BackColor = Theme.Card, ForeColor = Theme.Text,
                     BorderStyle = BorderStyle.None, Location = new Point(12, 12), Size = new Size(536, 190), Text = sb.ToString() };
-                var apply = new RBtn { Text = best != null ? "Dùng: " + best.Name : "Dùng", Location = new Point(12, 224), Size = new Size(260, 36),
+                var apply = new RBtn { Text = best != null ? L.T("Dùng: ") + best.Name : L.T("Dùng"), Location = new Point(12, 224), Size = new Size(260, 36),
                     Kind = RBtn.Kinds.Accent, DialogResult = DialogResult.Yes, Enabled = best != null };
-                var close = new RBtn { Text = "Đóng", Location = new Point(284, 224), Size = new Size(100, 36), DialogResult = DialogResult.Cancel };
+                var close = new RBtn { Text = L.T("Đóng"), Location = new Point(284, 224), Size = new Size(100, 36), DialogResult = DialogResult.Cancel };
                 f.Controls.AddRange(new Control[] { tb, apply, close });
                 f.CancelButton = close;
                 if (f.ShowDialog(this) == DialogResult.Yes && best != null)
@@ -602,24 +617,24 @@ namespace ClearTunnel
             if (best == null) foreach (var r in rows) if (r.Ok == max && (best == null || r.AvgMs < best.AvgMs)) best = r;
 
             var sb = new StringBuilder();
-            sb.AppendLine("Dò với: " + string.Join(", ", ModeProbe.DefaultHosts));
+            sb.AppendLine(L.T("Dò với: ") + string.Join(", ", ModeProbe.DefaultHosts));
             sb.AppendLine();
-            sb.AppendLine("Chế độ".PadRight(26) + "Vào được".PadRight(11) + "TB (ms)");
+            sb.AppendLine(L.T("Chế độ").PadRight(26) + L.T("Vào được").PadRight(11) + "TB (ms)");
             foreach (var r in rows)
                 sb.AppendLine(Config.ModeShortName(r.Mode).PadRight(26) + (r.Ok + "/" + r.Total).PadRight(11) + (r.Ok > 0 ? r.AvgMs.ToString() : "-"));
             sb.AppendLine();
-            sb.AppendLine(max == 0 ? "Không chế độ nào vào được trang nào — kiểm tra lại kết nối mạng." : "Đề xuất: " + Config.ModeShortName(best.Mode));
+            sb.AppendLine(max == 0 ? L.T("Không chế độ nào vào được trang nào — kiểm tra lại kết nối mạng.") : L.T("Đề xuất: ") + Config.ModeShortName(best.Mode));
 
             using (var f = new Form())
             {
-                f.Text = "Kết quả dò chế độ"; f.StartPosition = FormStartPosition.CenterParent;
+                f.Text = L.T("Kết quả dò chế độ"); f.StartPosition = FormStartPosition.CenterParent;
                 f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false;
                 f.ClientSize = new Size(560, 320); f.BackColor = Theme.Bg; f.ForeColor = Theme.Text; f.Font = Theme.Body;
                 var tb = new TextBox { Multiline = true, ReadOnly = true, Font = Theme.Mono, BackColor = Theme.Card, ForeColor = Theme.Text,
                     BorderStyle = BorderStyle.None, Location = new Point(12, 12), Size = new Size(536, 240), Text = sb.ToString() };
-                var apply = new RBtn { Text = best != null && max > 0 ? "Áp dụng: " + Config.ModeShortName(best.Mode) : "Áp dụng", Location = new Point(12, 268), Size = new Size(240, 36),
+                var apply = new RBtn { Text = best != null && max > 0 ? L.T("Áp dụng: ") + Config.ModeShortName(best.Mode) : L.T("Áp dụng"), Location = new Point(12, 268), Size = new Size(240, 36),
                     Kind = RBtn.Kinds.Accent, DialogResult = DialogResult.Yes, Enabled = max > 0 };
-                var close = new RBtn { Text = "Đóng", Location = new Point(264, 268), Size = new Size(100, 36), DialogResult = DialogResult.Cancel };
+                var close = new RBtn { Text = L.T("Đóng"), Location = new Point(264, 268), Size = new Size(100, 36), DialogResult = DialogResult.Cancel };
                 f.Controls.AddRange(new Control[] { tb, apply, close });
                 f.CancelButton = close;
                 if (f.ShowDialog(this) == DialogResult.Yes && best != null)
@@ -658,12 +673,13 @@ namespace ClearTunnel
         public TrayContext(MainForm form, TunnelService svc, bool minimized)
         {
             _form = form; _svc = svc;
+            _form.RestartRequested = Restart;
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Mở bảng điều khiển", null, (s, e) => ShowForm());
-            _toggleItem = new ToolStripMenuItem("Bật bảo vệ", null, (s, e) => _form.Toggle());
+            menu.Items.Add(L.T("Mở bảng điều khiển"), null, (s, e) => ShowForm());
+            _toggleItem = new ToolStripMenuItem(L.T("Bật bảo vệ"), null, (s, e) => _form.Toggle());
             menu.Items.Add(_toggleItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Thoát ClearTunnel", null, (s, e) => Exit());
+            menu.Items.Add(L.T("Thoát ClearTunnel"), null, (s, e) => Exit());
             _icon = new NotifyIcon { ContextMenuStrip = menu, Visible = true };
             _icon.DoubleClick += (s, e) => ShowForm();
             _svc.StateChanged += () => { if (_form.IsHandleCreated) _form.BeginInvoke(new Action(UpdateIcon)); else UpdateIcon(); };
@@ -673,12 +689,12 @@ namespace ClearTunnel
                 if (!_form.Visible && !_tipShown && _svc.Config.MinimizeToTray)
                 {
                     _tipShown = true;
-                    _icon.ShowBalloonTip(3000, "ClearTunnel", "Vẫn đang chạy dưới khay. Chuột phải vào biểu tượng để thoát.", ToolTipIcon.Info);
+                    _icon.ShowBalloonTip(3000, "ClearTunnel", L.T("Vẫn đang chạy dưới khay. Chuột phải vào biểu tượng để thoát."), ToolTipIcon.Info);
                 }
             };
 
             try { _svc.Start(); }
-            catch (Exception ex) { Log.Error("Proxy", "Tự khởi động lỗi: " + ex.Message); }
+            catch (Exception ex) { Log.Error("Proxy", L.T("Tự khởi động lỗi: ") + ex.Message); }
             UpdateIcon();
 
             if (minimized) { _tipShown = true; _form.CreateControl(); var h = _form.Handle; }
@@ -696,9 +712,22 @@ namespace ClearTunnel
         {
             bool on = _svc.Running;
             _icon.Icon = on ? _on : _off;
-            _icon.Text = on ? "ClearTunnel — đang bảo vệ (cổng " + _svc.Config.Port + ")" : "ClearTunnel — đã tắt";
-            _toggleItem.Text = on ? "Tắt bảo vệ" : "Bật bảo vệ";
+            _icon.Text = on ? L.T("ClearTunnel — đang bảo vệ (cổng ") + _svc.Config.Port + ")" : L.T("ClearTunnel — đã tắt");
+            _toggleItem.Text = on ? L.T("Tắt bảo vệ") : L.T("Bật bảo vệ");
             _form.RefreshState();
+        }
+
+        void Restart()
+        {
+            try
+            {
+                string exe = Application.ExecutablePath;
+                string args = Environment.CommandLine;
+                var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & start \"\" \"" + exe + "\"") { CreateNoWindow = true, UseShellExecute = false };
+                System.Diagnostics.Process.Start(psi);
+            }
+            catch { }
+            Exit();
         }
 
         void Exit()

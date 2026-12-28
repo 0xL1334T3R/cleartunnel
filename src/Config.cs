@@ -41,10 +41,11 @@ namespace ClearTunnel
         public string BypassDomains { get; set; }
         public int ConnectTimeoutMs { get; set; }
         public int ProbeTimeoutMs { get; set; }   // chế độ Tự động: chờ ServerHello bao lâu thì coi là bị chặn
+        public string Language { get; set; }      // "auto" (theo Windows) | "vi" | "en"
         public bool AutoPickDoh { get; set; }     // khi khởi động tự đo và chọn máy chủ DoH nhanh nhất
 
         public static readonly string[] ModeShort =
-            { "Tách SNI (TCP)", "Chia bản ghi TLS", "Chia nhỏ nhiều mảnh", "Tách byte đầu", "Tắt (đi thẳng)", "Tự động", "Phân mảnh sâu" };
+            { L.T("Tách SNI (TCP)"), L.T("Chia bản ghi TLS"), L.T("Chia nhỏ nhiều mảnh"), L.T("Tách byte đầu"), L.T("Tắt (đi thẳng)"), L.T("Tự động"), L.T("Phân mảnh sâu") };
 
         public static string ModeShortName(int m) { return m >= 0 && m < ModeShort.Length ? ModeShort[m] : "?"; }
 
@@ -106,6 +107,7 @@ namespace ClearTunnel
 
         public void Normalize()
         {
+            if (Language != "vi" && Language != "en") Language = "auto";
             if (Port < 1 || Port > 65535) Port = 8881;
             if (ChunkSize < 1) ChunkSize = 1;
             if (ChunkSize > 512) ChunkSize = 512;
@@ -151,7 +153,7 @@ namespace ClearTunnel
             }
             catch (Exception ex)
             {
-                Log.Warn("Config", "Không đọc được config.json, dùng mặc định: " + ex.Message);
+                Log.Warn("Config", L.T("Không đọc được config.json, dùng mặc định: ") + ex.Message);
             }
             if (c == null) c = new Config();
             c.Normalize();
@@ -171,7 +173,7 @@ namespace ClearTunnel
     public static class DohPresets
     {
         // Dùng URL theo IP: không cần DNS hệ thống để tìm máy chủ DoH và không lộ SNI.
-        public static readonly string[] Names = { "Cloudflare (1.1.1.1)", "Google (8.8.8.8)", "Quad9 (9.9.9.9)", "Tuỳ chỉnh" };
+        public static readonly string[] Names = { "Cloudflare (1.1.1.1)", "Google (8.8.8.8)", "Quad9 (9.9.9.9)", L.T("Tuỳ chỉnh") };
         public static readonly string[] Urls = { "https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query", "https://9.9.9.9/dns-query" };
         public static readonly string[] Backups = { "https://1.0.0.1/dns-query", "https://8.8.4.4/dns-query", "https://149.112.112.112/dns-query" };
 
